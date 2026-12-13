@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { yen } from "../utils";
 import { styles } from "../styles";
 import "./payroll-report.css";
+import {PayrollTax} from './payroll-tax';
 
 const money = value => Number(value).toLocaleString("ja-JP");
 function AmountTable({ title, items, total }) {
@@ -9,12 +10,13 @@ function AmountTable({ title, items, total }) {
     {Object.entries(items || {}).map(([label, value]) => <tr key={label}><th scope="row">{label}</th><td>{yen(value)}</td></tr>)}
   </tbody><tfoot><tr><th scope="row">合計</th><td>{yen(total)}</td></tr></tfoot></table>;
 }
-export function PayrollReport({ slips, ym }) {
+export function PayrollReport({ slips, ym, annualTaxReports={} }) {
+  const [view,setView]=useState('salary');
   const [choice, setChoice] = useState(ym || "annual");
   const [expanded, setExpanded] = useState("");
   const all = Object.values(slips || {}).sort((a,b) => b.date.localeCompare(a.date) || a.kind.localeCompare(b.kind));
   const [selectedYear,setSelectedYear] = useState(ym?.slice(0,4));
-  const years = [...new Set(all.map(s => s.date.slice(0,4)))];
+  const years = [...new Set([...all.map(s => s.date.slice(0,4)),...Object.keys(annualTaxReports||{})])];
   if (!years.length) return <p>給与明細はまだありません。</p>;
   const year = selectedYear || years[0];
   const shownYears = [...new Set([year,...years])].sort().reverse();
@@ -35,8 +37,10 @@ export function PayrollReport({ slips, ym }) {
   if (delta) deductions.set("明細差額",delta);
   return <section className="statement pay-report"><header className="pay-period"><div>
     <select aria-label="支給年" value={year} onChange={e=>{setSelectedYear(e.target.value);setChoice("annual");setExpanded("");}}>{shownYears.map(y=><option key={y}>{y}</option>)}</select>
-    <select aria-label="集計期間" value={period || "annual"} onChange={e=>setChoice(e.target.value)}><option value="annual">年間</option>{[...new Set([...(period ? [period] : []),...months])].sort().reverse().map(m=><option key={m} value={m}>{Number(m.slice(5))}月</option>)}</select></div></header>
-    {!active.length ? <p>この期間の給与明細はありません。<button className="plain-action" onClick={()=>{setSelectedYear(years[0]);setChoice(all[0].date.slice(0,7));}}>最新の明細を見る（{all[0].date}）</button></p> : <>
+    {view==='salary'&&<select aria-label="集計期間" value={period || "annual"} onChange={e=>setChoice(e.target.value)}><option value="annual">年間</option>{[...new Set([...(period ? [period] : []),...months])].sort().reverse().map(m=><option key={m} value={m}>{Number(m.slice(5))}月</option>)}</select>}</div></header>
+    <div className="pay-view-switch" role="group" aria-label="給与の表示"><button aria-pressed={view==='salary'} onClick={()=>setView('salary')}>給与</button><button aria-pressed={view==='tax'} onClick={()=>setView('tax')}>年間・年末調整</button></div>
+    {view==='tax'?<PayrollTax slips={slips} year={year} report={annualTaxReports?.[year]||{}}/>:<>
+    {!active.length ? <p>この期間の給与明細はありません。{all.length>0&&<button className="plain-action" onClick={()=>{setSelectedYear(all[0].date.slice(0,4));setChoice(all[0].date.slice(0,7));}}>最新の明細を見る（{all[0].date}）</button>}</p> : <>
     <div className="statement-line take-home amount-hero"><span>{period ? Number(period.slice(5))+"月支給" : year+"年"}の手取り</span><strong>{yen(total("net"))}</strong></div>
     <figure className="pay-composition" aria-label="額面に占める手取りと控除">
       <figcaption><span>額面</span><b>{yen(total("gross"))}</b></figcaption>
@@ -61,5 +65,5 @@ export function PayrollReport({ slips, ym }) {
         {expanded===id && <tr><td colSpan={4} className="pay-detail"><AmountTable title="支給内訳" items={s.earnings} total={s.gross}/><AmountTable title="控除内訳" items={s.withholdings} total={s.deductions}/>{s.overtimeHours!=null && <p>時間外割増時間　{s.overtimeHours}時間</p>}</td></tr>}</React.Fragment>})}
     </tbody></table>
     </section></>}
-  </section>;
+  </>}</section>;
 }

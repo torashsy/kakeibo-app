@@ -15,7 +15,7 @@ import { PayrollReport } from "./payroll-report";
 import { bankTransactions } from "../bank-feed";
 import { styles } from '../styles.js';
 
-export function Summary({ section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
+export function Summary({ section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, annualTaxReports, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
   const [direction, setDirection] = useState(1);
   const [fundsView,setFundsView] = useState('accounts');
   const setSection = next => {
@@ -97,7 +97,7 @@ export function Summary({ section, onSection, points=[], onSavePoints, pointColl
       </>}
       </>}
       {section === "invest" && <InvestmentDetails entries={monthEntries} snapshot={snapshot} ym={ym} cutoff={config.cycleCutoffDay} />}
-      {section === "pay" && <PayrollReport key={ym} slips={paySlips} ym={ym} />}
+      {section === "pay" && <PayrollReport key={ym} slips={paySlips} ym={ym} annualTaxReports={annualTaxReports} />}
       </div>
     </div>
   );
