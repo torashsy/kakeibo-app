@@ -16,7 +16,7 @@ export function PayrollReport({ slips, ym, annualTaxReports={} }) {
   const [expanded, setExpanded] = useState("");
   const all = Object.values(slips || {}).sort((a,b) => b.date.localeCompare(a.date) || a.kind.localeCompare(b.kind));
   const [selectedYear,setSelectedYear] = useState(ym?.slice(0,4));
-  const years = [...new Set([...all.map(s => s.date.slice(0,4)),...Object.keys(annualTaxReports||{})])];
+  const years = [...new Set([...all.map(s => s.date.slice(0,4)),...all.filter(s=>s.adjustmentTaxYear).map(s=>String(s.adjustmentTaxYear)),...Object.keys(annualTaxReports||{})])];
   if (!years.length) return <p>給与明細はまだありません。</p>;
   const year = selectedYear || years[0];
   const shownYears = [...new Set([year,...years])].sort().reverse();

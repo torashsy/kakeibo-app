@@ -8,20 +8,22 @@ const norm = s => String(s).normalize('NFKC').replace(/[\s　]/g,'');
 const adjustment = /年末調整|年調|所得税還付|所得税追徴|過不足税額/;
 const social = /健康保険|厚生年金|雇用保険|介護保険|子育て支援|社会保険|社保調整/;
 export function summarizePayrollTax(slips, year, report={}, today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date())) {
-  const rows=Object.values(slips||{}).filter(s=>s?.date?.startsWith(year+'-')&&s.date<=today&&['gross','net','deductions'].every(k=>amount(s[k])));
+  const paid=Object.values(slips||{}).filter(s=>/^\d{4}-\d{2}-\d{2}$/.test(s?.date||'')&&s.date<=today&&['gross','net','deductions'].every(k=>amount(s[k])));
+  const rows=paid.filter(s=>s.date.startsWith(year+'-'));
   const totals={gross:0,net:0,deductions:0,incomeTax:0,socialInsurance:0,residentTax:0,other:0};
   const groups={incomeTax:[],socialInsurance:[],residentTax:[],other:[]}, adjustments=[], ambiguous=[];
-  for(const s of rows){
-    for(const k of ['gross','net','deductions'])totals[k]+=s[k];
+  for(const s of paid){
+    const inYear=s.date.startsWith(year+'-');
+    if(inYear)for(const k of ['gross','net','deductions'])totals[k]+=s[k];
     for(const [side,items] of [['earnings',s.earnings],['withholdings',s.withholdings]])for(const [label,value] of Object.entries(items||{})){
       if(!amount(value))continue;
       const name=norm(label),item={date:s.date,kind:s.kind,label,amount:value};
       if(adjustment.test(name)){
         // Prior-year adjustments and January settlements need an explicit tax year.
         const explicit=s.adjustmentTaxYear;
-        if(explicit ? String(explicit)!==String(year) : /前年|過年/.test(name)||s.date.slice(5,7)==='01')ambiguous.push(item);
-        else adjustments.push({...item,cash:side==='withholdings'?-value:value});
-      }else if(side==='withholdings'){
+        if(explicit){if(String(explicit)===String(year))adjustments.push({...item,cash:side==='withholdings'?-value:value});}
+        else if(inYear){if(/前年|過年/.test(name)||s.date.slice(5,7)==='01')ambiguous.push(item);else adjustments.push({...item,cash:side==='withholdings'?-value:value});}
+      }else if(inYear&&side==='withholdings'){
         const key=/所得税|源泉税/.test(name)?'incomeTax':/住民税|市民税|県民税|都民税/.test(name)?'residentTax':social.test(name)?'socialInsurance':'other';
         totals[key]+=value;groups[key].push(item);
       }

@@ -23,6 +23,11 @@ describe('年間給与と年末調整',()=>{
    const r=run({a:slip({date:'2026-01-24',withholdings:{年末調整:-1000}}),b:slip({withholdings:{前年年調還付:-2000}})});
    expect(r.settlement).toBeNull();expect(r.ambiguous).toHaveLength(2);
  });
+ it('翌年1月の精算は明記された税年へ紐付け、給与自体は支給年のまま',()=>{
+   const slips={a:slip(),b:slip({date:'2027-01-24',adjustmentTaxYear:2026,withholdings:{所得税:10000,年末調整:-20000}})};
+   const r=run(slips,{},'2027-01-25');expect(r.totals.gross).toBe(350000);expect(r.settlement.refund).toBe(20000);
+   const next=summarizePayrollTax(slips,'2027',{},'2027-01-25');expect(next.totals.gross).toBe(350000);expect(next.settlement).toBeNull();
+ });
  it('確認済み精算0円と未確認を区別し、同じ精算資料を二重加算しない',()=>{
    const r=run({a:slip({withholdings:{年末調整:-1000}})},{yearEndAdjustment:{confirmed:true,refund:1000,additional:0,evidence:'明細'}});
    expect(r.settlement.refund).toBe(1000);expect(run({a:slip()},{yearEndAdjustment:{confirmed:true,refund:0,additional:0,evidence:'明細'}}).settlement.refund).toBe(0);
