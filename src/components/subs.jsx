@@ -5,7 +5,7 @@ import { styles } from '../styles.js';
 import { AmountField } from './amount.jsx';
 import { ClearableCalendarInput } from './calendar-input.jsx';
 import { EntrySheet } from './entry-sheet.jsx';
-import { subscriptionStatus, subscriptionToday } from '../subscription-sync.js';
+import { subscriptionStatus, subscriptionToday, subscriptionGroup } from '../subscription-sync.js';
 
 // 定期費(サブスク・通信費・光熱費・保険など、毎月/毎年決まって出ていく支払い)の台帳。
 // 計画タブの「固定費」の土台になり、分類ごとの小計で解約検討にも使える。収支の実績集計には影響しない。
@@ -30,11 +30,11 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
   const groups = useMemo(() => {
     const map = new Map();
     for (const s of visibleSubs) {
-      const k = s.subscriptionSync?.status === 'canceled' || (s.endDate && s.endDate < today) ? '解約・終了' : s.subscriptionSync?.status === 'unconfirmed' ? '継続未確認' : '定期支払い';
+      const k = subscriptionGroup(s, today);
       if (!map.has(k)) map.set(k, []); map.get(k).push(s);
     }
     for (const arr of map.values()) arr.sort(renewalSort);
-    const order = k => ['定期支払い', '継続未確認', '解約・終了'].indexOf(k);
+    const order = k => ['継続・利用期間中', '要確認', '終了見込み', '解約・終了'].indexOf(k);
     return Array.from(map.entries()).sort((a, b) => order(a[0]) - order(b[0]));
   }, [subs, today]);
 
@@ -55,7 +55,7 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
         <div style={styles.subtotalRow}><span>月換算</span><span style={styles.editRowRight}><span style={styles.subtotalNum}>{yen(monthTotal)}</span></span></div>
         <div style={{ ...styles.subtotalRow, borderTop: "none", marginTop: 0 }}><span>年換算</span><span style={styles.editRowRight}><span style={styles.subtotalNum}>{yen(yearTotal)}</span></span></div>
       </div>
-      <div style={styles.detailHead}><span>定期費（{visibleSubs.length}）</span><button style={styles.addBtn} onClick={newSub}>＋ 追加</button></div>
+      <div style={styles.detailHead}><span>定期費 · 登録{visibleSubs.length}件</span><button style={styles.addBtn} onClick={newSub}>＋ 追加</button></div>
       {visibleSubs.length === 0 ? (
         <div style={styles.detailCard}><div style={{ color: MUTED, fontSize: 13, padding: 6 }}>登録なし</div></div>
       ) : (
@@ -71,16 +71,18 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
                 {items.map((s) => {
                   const ended = s.subscriptionSync?.status === 'canceled' || !!s.endDate && s.endDate < today;
                   const synced = s.subscriptionSync;
-                  const cycleLabel = synced && !synced.cycleKnown ? '周期未確認' : s.cycle === 'yearly' ? '年額' : '月額';
+                  const duration = s.plan?.normalize('NFKC').match(/(\d+)\s*[かヶケ箇]月/);
+                  const cycleLabel = synced && !synced.cycleKnown ? duration ? `${duration[1]}か月分` : '最終請求額' : s.cycle === 'yearly' ? '年額' : '月額';
+                  const status = subscriptionStatus(s, today);
                   return (
                     <button key={s.id} className="subscription-row" style={{ ...styles.itemRow, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 12, rowGap: 5, padding: '17px 0', textAlign: 'left' }} onClick={() => setEdit({ ...s, amount: s.amount !== '' ? String(s.amount) : "", category: s.category || "" })}>
                       <span style={{ minWidth: 0, fontSize: 15, fontWeight: 600, color: INK, overflowWrap: 'anywhere' }}>{s.name}</span>
                       <span style={{ ...styles.detailTotal, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{s.amount === '' ? '—' : yen(s.amount)}</span>
                       <span style={{ color: MUTED, fontSize: 12, overflowWrap: 'anywhere' }}>{s.plan || 'プラン未確認'}{synced ? ` · ${synced.channel}` : ''}</span>
-                      <span style={{ color: MUTED, fontSize: 12, textAlign: 'right' }}>{cycleLabel}{synced?.cycleBasis === '請求間隔' ? '（推定）' : ''}</span>
+                      <span style={{ color: MUTED, fontSize: 12, textAlign: 'right' }}>{cycleLabel}{synced?.cycleBasis?.includes('請求間隔') ? '（推定）' : ''}{synced?.recurringChargeCount > 1 ? ` · ${synced.recurringChargeCount}件合計` : ''}</span>
                       <span style={{ gridColumn: '1 / -1', color: MUTED, fontSize: 12, display: 'flex', flexWrap: 'wrap', columnGap: 12, rowGap: 4 }}>
-                        <span>{subscriptionStatus(s, today)}</span>
-                        {ended ? s.endDate && <span>{s.endDate}まで</span> : synced?.status === 'unconfirmed' && (!s.renewal || s.renewal < today) ? <span>{synced.lastChargedOn ? `最終請求 ${synced.lastChargedOn}` : '更新日未確認'}</span> : s.renewal ? <span>{synced?.renewalEstimated ? '次回目安' : '更新'} {s.renewal}</span> : <span>更新日未確認</span>}
+                        <span>{status}</span>
+                        {ended || status === '利用期間中' ? s.endDate && <span>{s.endDate}まで</span> : status === '終了見込み' ? <span>前回分の期限目安 {synced.periodEndEstimate}</span> : synced?.status === 'unconfirmed' && (!s.renewal || s.renewal < today) ? <span>{synced.lastChargedOn ? `最終請求 ${synced.lastChargedOn}` : '更新日未確認'}</span> : s.renewal ? <span>{synced?.renewalEstimated ? '次回目安' : '更新'} {s.renewal}</span> : <span>更新日未確認</span>}
                         <span style={{ marginLeft: 'auto' }} aria-hidden="true">›</span>
                       </span>
                     </button>
@@ -97,6 +99,8 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
             <div style={styles.sheetTitle}>{edit.id ? "定期費を編集" : "定期費を追加"}</div>
             {edit.subscriptionSync && <section style={{ marginBottom: 20 }} aria-label="請求の確認情報">
               <div style={{ color: MUTED, fontSize: 13, marginBottom: 8 }}>{subscriptionStatus(edit, today)}{edit.subscriptionSync.canceledOn ? ` · 解約手続き ${edit.subscriptionSync.canceledOn}` : ''}</div>
+              {subscriptionStatus(edit, today) === '終了見込み' && <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>料金周期と最終請求から推定。更新分の記録がなく、解約手続きの確認ではありません。</div>}
+              {subscriptionStatus(edit, today) === '利用期間中' && !edit.renewal && <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>利用期限 {edit.endDate} · 次回の自動更新は未確認</div>}
               <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>{edit.subscriptionSync.evidence.length ? '契約メールと請求実績で確認' : '請求実績から推定'}{edit.subscriptionSync.lastChargedOn ? ` · 最終請求 ${edit.subscriptionSync.lastChargedOn}` : ''}</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '7px 12px', fontSize: 13 }}>
                 {edit.subscriptionSync.history.slice(-6).reverse().map(h => <React.Fragment key={`${h.id}:${h.amount}`}><span>{h.date}</span><span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{yen(h.amount)}</span></React.Fragment>)}

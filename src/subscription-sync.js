@@ -43,11 +43,33 @@ function inferCycle(rows) {
   const label = rows.at(-1)?.label || '';
   if (/年間|年額|1年間/.test(label)) return { cycle: 'yearly', basis: '商品名' };
   if (/月額|Monthly/i.test(label)) return { cycle: 'monthly', basis: '商品名' };
+  // Published billing rules, not a guess based on an arbitrary low price.
+  // support.google.com/youtube/answer/14915707 / nhk-ondemand.jp/share/price/
+  if (/^YouTube (?:メンバー|課長クラス)/.test(label) ||
+      (label === 'NHKオンデマンド' && rows.at(-1)?.amount === -990)) {
+    return { cycle: 'monthly', basis: 'サービスの月額料金' };
+  }
   const dates = [...new Set(rows.map(r => r.date))].sort();
   const gaps = dates.slice(1).map((d, i) => dayNumber(d) - dayNumber(dates[i]));
   if (gaps.length >= 2 && gaps.filter(d => d >= 20 && d <= 40).length / gaps.length >= .6) return { cycle: 'monthly', basis: '請求間隔' };
+  const samePriceDates = [...new Set(rows.filter(r => r.amount === rows.at(-1)?.amount).map(r => r.date))].sort();
+  if (samePriceDates.some((d, i) => i > 0 && dayNumber(d) - dayNumber(samePriceDates[i - 1]) >= 20 && dayNumber(d) - dayNumber(samePriceDates[i - 1]) <= 40)) return { cycle: 'monthly', basis: '同額の請求間隔' };
   if (gaps.length && gaps.every(d => d >= 330 && d <= 400)) return { cycle: 'yearly', basis: '請求間隔' };
   return { cycle: 'monthly', basis: '' };
+}
+
+// Multiple bills are not automatically duplicates or an unknown subscription.
+// Two consecutive months with the same charges and billing days establish an
+// aggregate monthly estimate; they do not identify individual accounts.
+function repeatsMonthlyBundle(charges, latest) {
+  if (latest.length < 2) return false;
+  const ym = latest[0].date.slice(0, 7);
+  const d = new Date(ym + '-01T00:00:00Z');
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  const previous = charges.filter(r => r.date.slice(0, 7) === d.toISOString().slice(0, 7));
+  const sorted = rows => [...rows].sort((a, b) => a.amount - b.amount || a.date.localeCompare(b.date));
+  const before = sorted(previous), after = sorted(latest);
+  return before.length === after.length && before.every((r, i) => r.amount === after[i].amount && Math.abs(Number(r.date.slice(8)) - Number(after[i].date.slice(8))) <= 3);
 }
 
 const editable = ['name', 'amount', 'cycle', 'category', 'card', 'renewal', 'renewalDay', 'autoRenew', 'startDate', 'endDate', 'plan'];
@@ -97,15 +119,16 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
     const latestMonth = last?.date.slice(0, 7);
     const latestCharges = charges.filter(r => r.date.slice(0, 7) === latestMonth);
     const multiple = latestCharges.length > 1;
+    const recurringBundle = cycle === 'monthly' && repeatsMonthlyBundle(charges, latestCharges);
     const lastMonthAmount = latestCharges.reduce((a, r) => a - r.amount, 0);
     const amount = Number.isSafeInteger(fact.amount) && fact.amount >= 0 && (!last || fact.observedOn >= last.date) ? fact.amount : last ? (multiple ? lastMonthAmount : -last.amount) : '';
     const preferredDay = last ? Number(last.date.slice(8)) : undefined;
-    let renewal = iso(fact.renewal) && (!last || fact.renewal > last.date) ? fact.renewal : last && cycleKnown && !multiple ? advance(last.date, cycle, preferredDay) : '';
+    let renewal = iso(fact.renewal) && (!last || fact.renewal > last.date) ? fact.renewal : last && cycleKnown && (!multiple || recurringBundle) ? advance(last.date, cycle, preferredDay) : '';
     const canceled = fact.status === 'canceled';
     if (canceled) renewal = '';
     const stale = !!renewal && dayNumber(today) > dayNumber(renewal) + 15;
     const conflict = canceled && last && iso(fact.endDate) && dayNumber(last.date) > dayNumber(fact.endDate) + 7;
-    const status = canceled ? 'canceled' : cycleKnown && !stale && !multiple ? 'observed' : 'unconfirmed';
+    const status = canceled ? 'canceled' : cycleKnown && !stale && (!multiple || recurringBundle) ? 'observed' : 'unconfirmed';
     const plan = fact.plan && (!last || fact.observedOn >= last.date) ? fact.plan : last?.plan || fact.plan || '';
     const row = {
       id: `subscription:${group.key}`, name: fact.name || group.name, amount, cycle, category: 'サブスク',
@@ -116,7 +139,9 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
         cycleBasis: fact.cycle ? '契約情報' : inference.basis, renewalEstimated: !!renewal && renewal !== fact.renewal,
         lastChargedOn: last?.date || '', lastAmount: last ? -last.amount : null,
         canceledOn: fact.canceledOn || '', evidence: group.facts.map(f => f.id), conflict: !!conflict,
-        includeInForecast: status === 'observed' && !multiple,
+        includeInForecast: status === 'observed' && (!multiple || recurringBundle) && (!iso(fact.endDate) || today <= fact.endDate),
+        periodEndEstimate: last && cycleKnown && (!multiple || recurringBundle) ? new Date(Date.parse(advance(last.date, cycle, preferredDay) + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10) : '',
+        recurringChargeCount: recurringBundle ? latestCharges.length : 1,
         history: charges.map(r => ({ id: r.id, date: r.date, amount: -r.amount, plan: r.plan || '', card: r.account || '' })).slice(-24),
       },
     };
@@ -141,9 +166,10 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
     }
     // Existing manual schedules remain forecasts unless a confirmed cancellation says otherwise.
     if (!base && candidate.subscriptionSync.status !== 'canceled') merged.subscriptionSync.includeInForecast = true;
-    if (old.cycle && (!base || old.cycle !== base.cycle)) {
+    if (old.cycle && (old.cycle !== (base?.cycle ?? candidate.cycle) || (!base && !candidate.subscriptionSync.cycleKnown) || old.subscriptionSync?.manualCycle)) {
       merged.subscriptionSync.cycleKnown = true;
       merged.subscriptionSync.cycleBasis = '手入力';
+      merged.subscriptionSync.manualCycle = true;
     }
     if (old.renewal && merged.renewal === old.renewal && (!base || old.renewal !== base.renewal)) merged.subscriptionSync.renewalEstimated = false;
     result[index] = merged;
@@ -156,6 +182,16 @@ export function subscriptionStatus(sub, today = subscriptionToday()) {
   if (sync?.conflict) return '終了後の請求あり';
   if (sync?.status === 'canceled') return sub.endDate && sub.endDate >= today ? '解約済み・利用期間中' : '解約済み';
   if (sub.endDate && sub.endDate < today) return '終了';
+  if (sub.endDate && sub.endDate >= today && (!sub.startDate || sub.startDate <= today)) return '利用期間中';
+  if (sync?.status === 'unconfirmed' && sync.periodEndEstimate && dayNumber(today) > dayNumber(sync.periodEndEstimate) + 16) return '終了見込み';
   if (sync?.status === 'unconfirmed') return '継続未確認';
-  return sync ? '請求確認' : '手入力';
+  return sync ? '継続見込み' : '手入力';
+}
+
+export function subscriptionGroup(sub, today = subscriptionToday()) {
+  const status = subscriptionStatus(sub, today);
+  if (status === '終了後の請求あり' || status === '継続未確認' || status === '手入力') return '要確認';
+  if (status === '終了見込み') return '終了見込み';
+  if (status.startsWith('解約済み') || status === '終了') return '解約・終了';
+  return '継続・利用期間中';
 }
