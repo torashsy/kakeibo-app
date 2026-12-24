@@ -16,7 +16,7 @@ describe('subscription reconciliation', () => {
   });
   it('does not turn missed payments into cancellation or roll stale dates indefinitely', () => {
     const [sub] = reconcileSubscriptions([], feed(history), '2027-02-20');
-    expect(subscriptionStatus(sub, '2027-02-20')).toBe('終了見込み');
+    expect(subscriptionStatus(sub, '2027-02-20')).toBe('継続未確認');
     expect(sub.subscriptionSync.canceledOn).toBe('');
     expect(sub.endDate).toBe('');
     expect(sub.renewal).toBe('2026-11-29');
@@ -81,18 +81,18 @@ describe('subscription reconciliation', () => {
   it('estimates a month from two equal bills, and resumes when a new bill arrives', () => {
     const rows = [row('a','2026-08-19',-15000,'Service'),row('b','2026-09-18',-15000,'Service')];
     const [old] = reconcileSubscriptions([],feed(rows),'2026-12-14');
-    expect(subscriptionStatus(old,'2026-12-14')).toBe('終了見込み');
+    expect(subscriptionStatus(old,'2026-12-14')).toBe('継続未確認');
     expect(old.subscriptionSync.periodEndEstimate).toBe('2026-10-17');
     const nextFeed = feed([...rows,row('c','2026-12-14',-15000,'Service')]);
     const [next] = reconcileSubscriptions([old],nextFeed,'2026-12-14');
-    expect(subscriptionStatus(next,'2026-12-14')).toBe('継続見込み');
+    expect(subscriptionStatus(next,'2026-12-14')).toBe('継続中');
     expect(next.subscriptionSync.includeInForecast).toBe(true);
     expect(reconcileSubscriptions([next],nextFeed,'2026-12-14')).toEqual([next]);
   });
   it('keeps an annual plan active and does not equate a large one-off price with a year', () => {
     const rows = [row('a','2026-03-22',-7000,'Storage 年間'),row('b','2026-03-22',-20000,'Unknown')];
     const result = reconcileSubscriptions([],feed(rows),'2026-12-14');
-    expect(subscriptionStatus(result.find(s=>s.name==='Storage 年間'),'2026-12-14')).toBe('継続見込み');
+    expect(subscriptionStatus(result.find(s=>s.name==='Storage 年間'),'2026-12-14')).toBe('継続中');
     expect(subscriptionStatus(result.find(s=>s.name==='Unknown'),'2026-12-14')).toBe('継続未確認');
   });
   it('recognizes a repeated monthly aggregate without fabricating individual contracts', () => {
@@ -114,8 +114,8 @@ describe('subscription reconciliation', () => {
     const rows = [row('a','2026-01-31',-1000,'Service 月額')];
     const [sub] = reconcileSubscriptions([],feed(rows),'2026-03-05');
     expect(sub.subscriptionSync.periodEndEstimate).toBe('2026-02-27');
-    expect(subscriptionStatus(sub,'2026-03-05')).toBe('継続見込み');
-    expect(subscriptionStatus(reconcileSubscriptions([],feed(rows),'2026-03-20')[0],'2026-03-20')).toBe('終了見込み');
+    expect(subscriptionStatus(sub,'2026-03-05')).toBe('継続中');
+    expect(subscriptionStatus(reconcileSubscriptions([],feed(rows),'2026-03-20')[0],'2026-03-20')).toBe('継続未確認');
   });
   it('does not hide a post-cancellation charge in the ended group', () => {
     const [sub] = reconcileSubscriptions([],feed([...history,row('late','2026-12-12',-540)],[canceled]),'2026-12-14');
@@ -123,7 +123,7 @@ describe('subscription reconciliation', () => {
   });
   it('recognizes channel memberships as monthly, not arbitrary YouTube purchases', () => {
     const result = reconcileSubscriptions([],feed([row('a','2026-04-02',-400,'YouTube メンバー'),row('b','2026-04-02',-400,'YouTube 映画')]),'2026-12-14');
-    expect(subscriptionStatus(result[0],'2026-12-14')).toBe('終了見込み');
+    expect(subscriptionStatus(result[0],'2026-12-14')).toBe('継続未確認');
     expect(subscriptionStatus(result[1],'2026-12-14')).toBe('継続未確認');
   });
 });

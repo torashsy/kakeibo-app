@@ -1,3 +1,5 @@
+import { FixedBreakdown } from './fixed-breakdown.jsx';
+import { subscriptionToday } from '../subscription-sync.js';
 import { homeSections } from "../page-navigation";
 import { SearchField } from "./search-field";
 import { spendingGroup, purchaseLabel, needsPurposeReview } from "../spending-groups";
@@ -9,13 +11,13 @@ import { CashComparison } from "./cash-comparison";
 import { classifyCardRows } from "../card-purposes";
 import React, { useMemo, useState } from "react";
 import { ACCENT, LINE, MUTED, RED, GREEN } from '../theme.js';
-import { yen, ymLabel, periodLabel, parseTxnKey, acctRole, planVsActualForMonth, annualOutlook, cardBreakdown, cardClaimStates, upcomingDebits, cycleYm, balanceReachesCycleEnd, cycleEndDate, cycleStartDate, addMonth, computeSummary } from '../utils';
+import { yen, ymLabel, periodLabel, parseTxnKey, acctRole, plannedSpending, annualOutlook, cardBreakdown, cardClaimStates, upcomingDebits, cycleYm, balanceReachesCycleEnd, cycleEndDate, cycleStartDate, addMonth, computeSummary } from '../utils';
 import "./home.css";
 import { PayrollReport } from "./payroll-report";
 import { bankTransactions } from "../bank-feed";
 import { styles } from '../styles.js';
 
-export function Summary({ section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, annualTaxReports, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
+export function Summary({ today = subscriptionToday(), onOpenRecurring, section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, annualTaxReports, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
   const [direction, setDirection] = useState(1);
   const [fundsView,setFundsView] = useState('accounts');
   const setSection = next => {
@@ -36,7 +38,7 @@ export function Summary({ section, onSection, points=[], onSavePoints, pointColl
   const upcoming = useMemo(() => upcomingDebits(entries || [], cards, debt || {}, subs, config.cycleCutoffDay, ym, undefined, 30, scheduledDebits, purchases), [entries, cards, debt, subs, config.cycleCutoffDay, ym, scheduledDebits, purchases]);
   const following = useMemo(() => upcomingDebits(entries || [], cards, debt || {}, subs, config.cycleCutoffDay, addMonth(ym, 1), undefined, 30, scheduledDebits, purchases), [entries, cards, debt, subs, config.cycleCutoffDay, ym, scheduledDebits, purchases]);
   const forecast = forecasts[ym];
-  const showOutlook = ym >= cycleYm(new Date().toLocaleDateString('sv-SE'), config.cycleCutoffDay) && !closedMonths.includes(ym);
+  const showOutlook = ym >= cycleYm(today, config.cycleCutoffDay) && !closedMonths.includes(ym);
   const hasBreakdown = breakdown.length > 0;
   return (
     <div className="home-overview" style={{"--report-enter-x":`${direction * 14}px`}}>
@@ -50,6 +52,7 @@ export function Summary({ section, onSection, points=[], onSavePoints, pointColl
         <CashComparison title={showOutlook ? "収支見込み" : "収支実績"}
           income={showOutlook ? forecast.income : summary.income} expense={showOutlook ? forecast.spending : summary.expense}
           net={showOutlook ? forecast.net : summary.net} incomeDetails={<IncomeLines entries={monthEntries} forecast={showOutlook ? forecast : null} plans={plans} ym={ym}/>}/>
+        {showOutlook && <FixedBreakdown fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>}
         <details className="actual-disclosure">
           <summary>収支実績</summary>
           <div className="actual-detail">
@@ -91,8 +94,9 @@ export function Summary({ section, onSection, points=[], onSavePoints, pointColl
         {[["給与",forecast.salaryIncome,forecast.salaryRecorded], ["その他収入",forecast.otherIncome,forecast.otherRecorded],
           ["支出",forecast.spending,forecast.spendingSource], ["投資振替",forecast.invest,forecast.investRecorded]].map(([label,amount,source]) =>
           <div key={label} style={alignedRow}><span>{label} <small>{typeof source === "string" ? source : source ? "実績" : "計画"}</small></span><strong style={alignedAmount}>{yen(amount)}</strong></div>)}
+        <FixedBreakdown fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>
       </section>}
-      {showOutlook && <SpendingMeter plans={plans} subs={subs} cards={cards} debt={debt} monthEntries={monthEntries} ym={ym} startDay={config.cycleCutoffDay} />}
+      {showOutlook && <SpendingMeter budget={forecast.budget} plans={plans} subs={subs} cards={cards} debt={debt} monthEntries={monthEntries} ym={ym} startDay={config.cycleCutoffDay} />}
       {showOutlook && <AnnualOutlookCard forecasts={forecasts} plans={plans} subs={subs} cards={cards} debt={debt} entries={entries} closedMonths={closedMonths} config={config} ym={ym} onOpenPlan={onOpenPlan} />}
       </>}
       </>}
@@ -493,9 +497,10 @@ function MonthlyNetChart({ entries, ym }) {
 // 使いすぎメーター。今月の支出(実績)を計画支出(固定費+変動費)と並べ、
 // バーと一言で「使いすぎ/計画内」を判定できるようにする。副次的に収支の実績/計画も添える。
 // 「内訳」を開くと、その月の支出をカード別＋現金(出金)で確認できる(既存の記録から表示。入力は不要)。
-function SpendingMeter({ plans, subs, cards, debt, monthEntries, ym, startDay }) {
+function SpendingMeter({ budget, plans, subs, cards, debt, monthEntries, ym, startDay }) {
   const [open, setOpen] = useState(true);
-  const r = useMemo(() => planVsActualForMonth(plans, subs, monthEntries, ym, debt, cards, startDay), [plans, subs, cards, debt, monthEntries, ym, startDay]);
+  const r = { actualSpending:computeSummary(monthEntries).expense,
+    planSpending:budget ?? plannedSpending(plans,subs,ym,debt,cards,startDay) };
   const bd = useMemo(() => {
     const cardMap = {}; let cashOut = 0;
     for (const e of monthEntries) {

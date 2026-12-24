@@ -1,0 +1,10 @@
+[Unit]
+Description=Check subscription updates every 30 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=30min
+Unit=kakeibo-mail.service
+
+[Install]
+WantedBy=timers.target

@@ -9,7 +9,7 @@ describe('subscription period display', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-14T12:00:00Z'));
     try {
-      const input = {bankSnapshot:{transactions:{a:{id:'mf-card:a',date:'2026-07-02',amount:-700,description:'APPLE.COM/BILL',subscriptionLabel:'YouTube 課長クラス'}}},subscriptionContracts:{
+      const input = {bankSnapshot:{version:1,cardCoverage:[{from:'2026-07-01',through:'2026-12-13',account:'Card',status:'complete',checkedAt:'2026-12-14T00:00:00Z'}],transactions:{'mf-card:a':{account:'Card',source:'fixture',receivedAt:'2026-12-13T00:00:00Z',id:'mf-card:a',date:'2026-07-02',amount:-700,description:'APPLE.COM/BILL',subscriptionLabel:'YouTube 課長クラス'}}},subscriptionContracts:{
         term:{id:'term',key:'term|直接',name:'Six month plan',channel:'直接',observedOn:'2026-12-01',evidence:'contract',plan:'6か月',amount:11980,endDate:'2027-02-18'},
         cancel:{id:'cancel',key:'cancel|直接',name:'Canceled plan',channel:'直接',observedOn:'2026-12-13',evidence:'cancellation',status:'canceled',endDate:'2027-01-02'},
       }};

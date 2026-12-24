@@ -27,6 +27,8 @@ export interface FinanceFeed {
   observations: Record<string, FinanceObservation>;
   sources?: unknown[];
   bankSnapshot?: BankSnapshot;
+  subscriptionMail?: Record<string, { key:string; observedOn:string;
+    status:'canceled'|'review'; endDate?:string; plan?:string }>;
 }
 
 export type FinanceResultStatus = "applied" | "matched" | "conflict" | "pending" | "superseded";

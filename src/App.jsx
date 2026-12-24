@@ -4,8 +4,8 @@ import { normalizePoints } from "./deadlines";
 import "./layout.css";
 import React, { useState, useEffect, useMemo } from "react";
 import { MUTED, DEFAULT_THEME, themeVars, migrateTheme } from './theme.js';
-import { bankTransactions } from "./bank-feed";
-import { monthForecast, upcomingDebits, cycleStartDate, fyStartOf, planMonths, ymLabel, uid, cycleEndDate, balancesAsOf, balTotalAsOf, INTERNAL_TRANSFER_ITEM, addMonth, evalAmount, decodeImportPayload, currentCycleYm, periodLabel, periodRange, migrateEntry, migrateConfig, migrateCard, migratePlan, DEFAULT_CONFIG, acctRole, shouldReplaceBalance, DEFAULT_CARDS, SEED_ENTRIES, SEED_DEBT, SEED_MEMOS, SEED_SUBS, SEED_PLAN, computeSummary, rollForwardSubs, toggleMonthClosed } from './utils';
+import { forecastPeriods } from "./forecast";
+import { fyStartOf, planMonths, ymLabel, uid, cycleEndDate, balancesAsOf, balTotalAsOf, INTERNAL_TRANSFER_ITEM, addMonth, evalAmount, decodeImportPayload, currentCycleYm, periodLabel, periodRange, migrateEntry, migrateConfig, migrateCard, migratePlan, DEFAULT_CONFIG, acctRole, shouldReplaceBalance, DEFAULT_CARDS, SEED_ENTRIES, SEED_DEBT, SEED_MEMOS, SEED_SUBS, SEED_PLAN, computeSummary, rollForwardSubs, toggleMonthClosed } from './utils';
 import { styles } from './styles.js';
 import { Summary } from './components/summary.jsx';
 import { Detail } from './components/detail.jsx';
@@ -21,7 +21,7 @@ import { getSyncState, onSyncChange, onFinanceAuthChange, isFinanceSessionCurren
 import { mergeFinanceObservations } from './finance';
 import { FinanceFeedPanel } from './components/finance-feed.jsx';
 import { normalizeContracts, unlinkMissingSubscriptions } from './contracts';
-import { reconcileSubscriptions } from './subscription-sync.js';
+import { reconcileSubscriptions, subscriptionToday } from './subscription-sync.js';
 import {reconcileInstallments} from './installment-sync.js';
 import { reconcilePoints } from './point-sync.js';
 
@@ -198,7 +198,10 @@ export default function App() {
     return () => { cancelled = true; generation += 1; clearInterval(timer); off(); offAuth(); window.removeEventListener("focus", passiveRefresh); document.removeEventListener("visibilitychange", passiveRefresh); };
   }, [financeRefresh]);
   const financeCanApply = financeState.mode === "on" && !financeState.error && loadedLedgerUserId === financeState.userId && isFinanceSessionCurrent(financeState.userId, financeState.authEpoch);
-  const subs = useMemo(() => reconcileSubscriptions(savedSubs, financeCanApply ? financeFeed : null), [savedSubs, financeCanApply, financeFeed]);
+  const subscriptionDate = subscriptionToday();
+  const subscriptionFeed = financeCanApply ? financeFeed : null;
+  const subs = useMemo(() => reconcileSubscriptions(savedSubs, subscriptionFeed, subscriptionDate),
+    [savedSubs, subscriptionFeed, subscriptionDate]);
   const installmentMerge = useMemo(() => reconcileInstallments(savedDebt, financeCanApply ? financeFeed : null, cards, config.cycleCutoffDay || 0, closedMonths), [savedDebt, financeCanApply, financeFeed, cards, config.cycleCutoffDay, closedMonths]);
   const debt = installmentMerge.debt;
   const points = useMemo(() => reconcilePoints(savedPoints, financeCanApply ? financeFeed : null), [savedPoints, financeCanApply, financeFeed]);
@@ -427,16 +430,11 @@ export default function App() {
   const monthForecastVisible = tab === "today" && page.section === "month";
   const forecasts = useMemo(() => {
     if (!loaded || (!annualForecast && !monthForecastVisible)) return {};
-    const snapshot = financeCanApply ? financeFeed?.bankSnapshot : null;
-    const purchases = bankTransactions(snapshot).filter(row => row.id.startsWith("mf-card:"));
-    const cutoff = config.cycleCutoffDay || 0;
-    const periods = annualForecast ? planMonths(fyStartOf(ym)) : [ym];
-    return Object.fromEntries(periods.map(month => {
-      const rows = reportEntries.filter(e => e.ym === month);
-      const bills = upcomingDebits(rows, cards, debt, subs, cutoff, month, cycleStartDate(month, cutoff), 30, snapshot?.upcomingCardDebits, purchases);
-      return [month, monthForecast(plans, subs, rows, month, closedMonths.includes(month), debt, cards, cutoff, bills)];
-    }));
-  }, [loaded, annualForecast, monthForecastVisible, ym, reportEntries, financeCanApply, financeFeed, plans, subs, cards, debt, closedMonths, config.cycleCutoffDay]);
+    return forecastPeriods({ months: annualForecast ? planMonths(fyStartOf(ym)) : [ym],
+      plans, subs, entries:reportEntries, cards, debt, cutoff:config.cycleCutoffDay || 0,
+      closedMonths, feed:subscriptionFeed, today:subscriptionDate });
+  }, [loaded, annualForecast, monthForecastVisible, ym, reportEntries, subscriptionFeed, subscriptionDate,
+      plans, subs, cards, debt, closedMonths, config.cycleCutoffDay]);
 
   if (!loaded) return <div style={{ ...styles.app, ...themeVars(DEFAULT_THEME), display: "flex", alignItems: "center", justifyContent: "center" }}><span style={{ color: MUTED }}>読み込み中…</span></div>;
 
@@ -467,9 +465,9 @@ export default function App() {
 
       <main key={tab} className="ledger-main" data-view={tab} {...contentMonthSwipe}>
         {tab === "finance" && <><FinanceFeedPanel expanded ledger={financeCanApply ? { entries, cards, memos, debt, cutoff: config.cycleCutoffDay || 0 } : null} accounts={config.accounts} feed={financeFeed} results={financeMerge.results} state={{ ...financeState, needsSync: financeState.mode === "on" && !financeCanApply }} onRefresh={() => setFinanceRefresh((n) => n + 1)} /></>}
-        {tab === "today" && <Summary points={points} onSavePoints={commitPoints} pointCollection={financeCanApply ? financeFeed?.pointCollection : null} pointExpiryChecks={financeCanApply ? financeFeed?.pointExpiryChecks : null} section={page.section} onSection={section=>visit("today",section,!homeSections.includes(section))} forecasts={forecasts} paySlips={financeCanApply ? financeFeed?.paySlips : null} annualTaxReports={financeCanApply ? financeFeed?.annualTaxReports : null} snapshot={financeCanApply ? financeFeed?.bankSnapshot : null} scheduledDebits={financeCanApply ? financeFeed?.bankSnapshot?.upcomingCardDebits : null} summary={summary} balancesNow={balancesAsOf(reportEntries, ym)} prevBalTotal={prevBalTotal} plans={plans} subs={subs} config={config} cards={cards} debt={debt} memos={memos} monthEntries={reportMonth} entries={reportEntries} closedMonths={closedMonths} ym={ym} onOpenPlan={() => drill("plan")} onOpenCards={() => drill("cards")} />}
+        {tab === "today" && <Summary today={subscriptionDate} onOpenRecurring={() => { setRecurringView("subs"); drill("recurring"); }} points={points} onSavePoints={commitPoints} pointCollection={financeCanApply ? financeFeed?.pointCollection : null} pointExpiryChecks={financeCanApply ? financeFeed?.pointExpiryChecks : null} section={page.section} onSection={section=>visit("today",section,!homeSections.includes(section))} forecasts={forecasts} paySlips={financeCanApply ? financeFeed?.paySlips : null} annualTaxReports={financeCanApply ? financeFeed?.annualTaxReports : null} snapshot={financeCanApply ? financeFeed?.bankSnapshot : null} scheduledDebits={financeCanApply ? financeFeed?.bankSnapshot?.upcomingCardDebits : null} summary={summary} balancesNow={balancesAsOf(reportEntries, ym)} prevBalTotal={prevBalTotal} plans={plans} subs={subs} config={config} cards={cards} debt={debt} memos={memos} monthEntries={reportMonth} entries={reportEntries} closedMonths={closedMonths} ym={ym} onOpenPlan={() => drill("plan")} onOpenCards={() => drill("cards")} />}
         {tab === "records" && <Detail monthEntries={monthEntries} entries={entries} ym={ym} config={config} cards={cards} memos={memos} onSaveMemos={commitMemos} onEdit={(e) => { setEditing(e); setSheet(e.cat === "salary" ? "salaryEdit" : e.cat); }} />}
-        {tab === "plan" && <PlanView forecasts={forecasts} plans={plans} onSave={commitPlans} subs={subs} cards={cards} debt={debt} entries={entries} config={config} ym={ym} closedMonths={closedMonths} onToggleClosedMonth={toggleClosedMonth} onClearEntries={clearAllEntries} onOpenRecurring={(view) => { setRecurringView(view); drill("recurring"); }} />}
+        {tab === "plan" && <PlanView subscriptionFeed={subscriptionFeed} today={subscriptionDate} forecasts={forecasts} plans={plans} onSave={commitPlans} subs={subs} cards={cards} debt={debt} entries={reportEntries} config={config} ym={ym} closedMonths={closedMonths} onToggleClosedMonth={toggleClosedMonth} onClearEntries={clearAllEntries} onOpenRecurring={(view) => { setRecurringView(view); drill("recurring"); }} />}
         {tab === "recurring" && <Recurring subs={subs} onSaveSubs={commitSubs} contracts={contracts} onSaveContracts={commitContracts} onCommitContracts={commitContractBundle} cards={cards} debt={debt} ym={ym} onSaveDebt={commitDebt} installmentReviews={installmentMerge.reviews} installmentCollection={financeCanApply ? financeFeed?.installmentCollection : null} cutoff={config.cycleCutoffDay} initialView={recurringView} />}
         {tab === "settings" && <div className="sync-link"><CloudBadge /><button onClick={()=>drill("finance")}>同期状態を見る ›</button></div>}
         {tab === "settings" && <Settings points={points} config={config} onSave={commitConfig} onConvertTransfers={convertTransfers} onRemoveEntries={removeEntriesByIds} onToggleClosedMonth={toggleClosedMonth} onClearEntries={clearAllEntries} entries={entries} cards={cards} debt={debt} memos={memos} subs={subs} contracts={contracts} plans={plans} closedMonths={closedMonths} financeSuppressed={financeSuppressed} theme={theme} onImport={importData} onOpenDesign={() => drill("design")} onOpenCards={() => drill("cards")} onRemoveItem={removeConfigItem} />}

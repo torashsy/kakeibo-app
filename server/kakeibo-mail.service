@@ -1,0 +1,17 @@
+[Unit]
+Description=Read verified subscription cancellation notices
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=kakeibo-mail
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+EnvironmentFile=/etc/kakeibo-mail/worker.env
+LoadCredential=rules.json:/etc/kakeibo-mail/rules.json
+ExecStart=/usr/bin/python3 -B /opt/kakeibo-mail/cancellation_mail.py --sync %d/rules.json /var/lib/kakeibo-mail/checkpoint.json

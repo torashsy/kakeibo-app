@@ -1,0 +1,8 @@
+{
+  "user_id":"00000000-0000-4000-8000-000000000001",
+  "mailbox":"owner@example.invalid",
+  "rules":[
+    {"sender":"billing@example.invalid","product":"動画プラン","key":"動画プラン|直接"},
+    {"sender":"platform@example.invalid","product":"iCloud+","key":"icloud+|Apple","plan":"200GB"}
+  ]
+}

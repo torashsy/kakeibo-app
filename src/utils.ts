@@ -1123,8 +1123,12 @@ export function planVsActualForMonth(plan: Plan, subs: Sub[] | null | undefined,
   return { planIncome, actualIncome, planSpending, actualSpending, planNet, actualNet, diff: actualNet - planNet };
 }
 
+type ForecastFixedCosts = ReturnType<typeof import('./fixed-outlook').reconcileFixedCosts> & {
+  warning: string;
+};
+
 export function monthForecast(plan: Plan, subs: Sub[] | null | undefined, entries: Entry[], ym: string, closed: boolean,
-  debt?: Record<string, Record<string, unknown>> | null, cards?: Card[] | null, cutoff = 0, bills: UpcomingDebit[] = []) {
+  debt?: Record<string, Record<string, unknown>> | null, cards?: Card[] | null, cutoff = 0, bills: UpcomingDebit[] = [], costs?: ForecastFixedCosts) {
   const actual = computeSummary(entries);
   const hasRole = (role: string) => entries.some(e => e.cat === "account" && acctRole(e.item) === role);
   const salaryRecorded = closed || entries.some(e => e.cat === "salary");
@@ -1137,12 +1141,33 @@ export function monthForecast(plan: Plan, subs: Sub[] | null | undefined, entrie
   const pendingBills = bills.filter(b => b.kind === "card" && !recordedCards.has(b.label));
   const additional = pendingBills.reduce((sum,b) => sum + b.amount, 0);
   const knownSpending = actual.expense + additional;
-  const budget = plannedSpending(plan, subs, ym, debt, cards, cutoff);
-  const spending = closed ? actual.expense : Math.max(knownSpending, budget);
+  const fixed = closed ? undefined : costs;
+  const budget = fixed ? fixed.total + plannedVariable(plan, ym) + plannedDebt(debt, ym, cutoff)
+    : plannedSpending(plan, subs, ym, debt, cards, cutoff);
+  // 既知の支出に未反映分のみを加え、変動費などを含む予算と大きい方を採用。
+  const remainingFixed = fixed?.remainder ?? 0;
+  const spending = closed ? actual.expense : Math.max(knownSpending + remainingFixed, budget);
   const income = salaryIncome + otherIncome;
   return {salaryIncome, otherIncome, income, spending, invest, net: income - spending, salaryRecorded, otherRecorded, investRecorded,
-    pendingBills: closed ? [] : pendingBills, budgetRemainder: closed ? 0 : Math.max(0,budget-knownSpending),
-    spendingSource: closed ? "実績" : budget > knownSpending ? "月の支出計画" : additional ? "記録・引落見込み" : "実績"};
+    fixed, budget, remainingFixed,
+    pendingBills: closed ? [] : pendingBills, budgetRemainder: closed ? 0 : Math.max(0,spending-knownSpending-remainingFixed),
+    spendingSource: closed ? "実績" : fixed?.atRisk ? "継続未確認分を含む" : remainingFixed ? "固定費見込みを含む" : budget > knownSpending ? "月の支出計画" : additional ? "記録・引落見込み" : "実績"};
+}
+
+// 年度表とホームの年度末残高は、同じ月の収支見通しを使って繰り越す。
+// 月途中の残高に、すでに記録済みの入出金を重ねない。
+export function balanceAfterForecast(previous: number, rows: Entry[], ym: string,
+    cards: Card[] | null | undefined, cutoff: number, forecast: ReturnType<typeof monthForecast>) {
+  if (!hasBalRecord(rows)) return previous + forecast.net;
+  const balance = balTotalOf(rows) - pendingCardClaims(rows, cards, ym, cutoff);
+  const asOf = balanceCoveredThrough(rows, ym, cutoff);
+  if (!forecast.fixed || !asOf || asOf >= cycleEndDate(ym, cutoff)) return balance;
+  const pendingIncome = (forecast.salaryRecorded ? 0 : forecast.salaryIncome)
+    + (forecast.otherRecorded ? 0 : forecast.otherIncome);
+  const scheduled = forecast.pendingBills.filter(b => b.date > asOf).reduce((n,b)=>n+b.amount,0);
+  const remaining = forecast.fixed.outstanding.reduce((n,part) =>
+    n + (!part.due || part.due > asOf ? part.amount : 0), 0);
+  return balance + pendingIncome - scheduled - remaining - forecast.budgetRemainder;
 }
 
 export interface AnnualOutlook {
@@ -1166,10 +1191,10 @@ export function annualOutlook(plan: Plan, subs: Sub[] | null | undefined, entrie
   for (const mo of months) {
     const es = byMonth[mo];
     const isActual = isMonthClosed(closedMonths, mo) || es.length > 0;
-    const net = (forecasts?.[mo] || monthForecast(plan, subs, es, mo, isMonthClosed(closedMonths, mo), debt, cards, cutoffDay)).net;
-    netForecast += net;
+    const result = forecasts?.[mo] || monthForecast(plan, subs, es, mo, isMonthClosed(closedMonths, mo), debt, cards, cutoffDay);
+    netForecast += result.net;
     if (isActual) actualNet += computeSummary(es).net;
-    if (hasBalRecord(es)) bal = balTotalOf(es) - pendingCardClaims(es, cards, mo, cutoffDay); else bal += net;
+    bal = balanceAfterForecast(bal, es, mo, cards, cutoffDay, result);
   }
   return { fyStart, netForecast, actualNet, balStart, balEnd: bal };
 }

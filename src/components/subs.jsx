@@ -82,6 +82,8 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
                       <span style={{ color: MUTED, fontSize: 12, textAlign: 'right' }}>{cycleLabel}{synced?.cycleBasis?.includes('請求間隔') ? '（推定）' : ''}{synced?.recurringChargeCount > 1 ? ` · ${synced.recurringChargeCount}件合計` : ''}</span>
                       <span style={{ gridColumn: '1 / -1', color: MUTED, fontSize: 12, display: 'flex', flexWrap: 'wrap', columnGap: 12, rowGap: 4 }}>
                         <span>{status}</span>
+                        {synced?.mailId && <span>解約メール確認 {synced.canceledOn}</span>}
+                        {synced?.mailReview && <span>解約メール要確認</span>}
                         {ended || status === '利用期間中' ? s.endDate && <span>{s.endDate}まで</span> : status === '終了見込み' ? <span>前回分の期限目安 {synced.periodEndEstimate}</span> : synced?.status === 'unconfirmed' && (!s.renewal || s.renewal < today) ? <span>{synced.lastChargedOn ? `最終請求 ${synced.lastChargedOn}` : '更新日未確認'}</span> : s.renewal ? <span>{synced?.renewalEstimated ? '次回目安' : '更新'} {s.renewal}</span> : <span>更新日未確認</span>}
                         <span style={{ marginLeft: 'auto' }} aria-hidden="true">›</span>
                       </span>
@@ -99,9 +101,9 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
             <div style={styles.sheetTitle}>{edit.id ? "定期費を編集" : "定期費を追加"}</div>
             {edit.subscriptionSync && <section style={{ marginBottom: 20 }} aria-label="請求の確認情報">
               <div style={{ color: MUTED, fontSize: 13, marginBottom: 8 }}>{subscriptionStatus(edit, today)}{edit.subscriptionSync.canceledOn ? ` · 解約手続き ${edit.subscriptionSync.canceledOn}` : ''}</div>
-              {subscriptionStatus(edit, today) === '終了見込み' && <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>料金周期と最終請求から推定。更新分の記録がなく、解約手続きの確認ではありません。</div>}
+              {subscriptionStatus(edit, today) === '終了見込み' && <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>更新予定日から15日を過ぎ、取得済みのカード明細に更新分がないため見通しから除外しました。解約は未確認です。</div>}
               {subscriptionStatus(edit, today) === '利用期間中' && !edit.renewal && <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>利用期限 {edit.endDate} · 次回の自動更新は未確認</div>}
-              <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>{edit.subscriptionSync.evidence.length ? '契約メールと請求実績で確認' : '請求実績から推定'}{edit.subscriptionSync.lastChargedOn ? ` · 最終請求 ${edit.subscriptionSync.lastChargedOn}` : ''}</div>
+              <div style={{ color: MUTED, fontSize: 12, marginBottom: 10 }}>{edit.subscriptionSync.mailId ? '解約完了メールで確認' : edit.subscriptionSync.evidence.length ? '契約情報で確認' : '請求実績から推定'}{edit.subscriptionSync.lastChargedOn ? ` · 最終請求 ${edit.subscriptionSync.lastChargedOn}` : ''}</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '7px 12px', fontSize: 13 }}>
                 {edit.subscriptionSync.history.slice(-6).reverse().map(h => <React.Fragment key={`${h.id}:${h.amount}`}><span>{h.date}</span><span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{yen(h.amount)}</span></React.Fragment>)}
               </div>

@@ -1,12 +1,15 @@
+import { FixedBreakdown } from './fixed-breakdown.jsx';
+import { forecastPeriods } from '../forecast';
+import { subscriptionToday } from '../subscription-sync.js';
 import { IncomeLines } from "./income-lines";
 import { CashComparison } from "./cash-comparison";
 import React, { useMemo, useState } from "react";
 import { INK, MUTED, ACCENT, GREEN, RED } from '../theme.js';
 import {
   acctRole, num, yen, cycleYm, ymLabel, addMonth, planMonths, fyStartOf, computeSummary, planValue, evalAmount,
-  plannedIncome, plannedSalaryIncome, plannedOtherIncome, plannedVariable, plannedInvest, plannedSpending, plannedNet, fixedForMonth, variableBuckets,
-  monthForecast, plannedDebt, estimateSalaryTakeHome, plannedSalaryBreakdown,
-  hasBalRecord, balTotalOf, pendingCardClaims, monthHasInput, isMonthClosed,
+  plannedIncome, plannedSalaryIncome, plannedOtherIncome, plannedVariable, plannedInvest, plannedSpending, fixedForMonth, variableBuckets,
+  plannedDebt, estimateSalaryTakeHome, plannedSalaryBreakdown,
+  hasBalRecord, balanceAfterForecast, monthHasInput, isMonthClosed,
   PLAN_OTHER_INCOME, PLAN_VARIABLE, PLAN_INVEST,
 } from '../utils';
 import { styles } from '../styles.js';
@@ -19,7 +22,7 @@ import { EntrySheet } from './entry-sheet.jsx';
 //  - 見通し: 入力が始まった/締めた月は実績、それ以外は計画。残高は実績を引き継いで先へ試算。
 //  - 計画: セルをタップして収入・変動費・投資を編集(この月/毎月の標準)。固定費は定期費から自動表示。
 //  - 差異: 実績−計画。
-export function PlanView({ forecasts, plans, onSave, subs, cards, debt, entries, config, ym, closedMonths, onToggleClosedMonth, onOpenRecurring }) {
+export function PlanView({ subscriptionFeed, today = subscriptionToday(), forecasts, plans, onSave, subs, cards, debt, entries, config, ym, closedMonths, onToggleClosedMonth, onOpenRecurring }) {
   const [mode, setMode] = useState("forecast"); // forecast | plan | diff
   const [edit, setEdit] = useState(null);
   const [salaryEdit, setSalaryEdit] = useState(null);
@@ -49,17 +52,20 @@ export function PlanView({ forecasts, plans, onSave, subs, cards, debt, entries,
       : k === "salaryIncome" ? plannedSalaryIncome(plans, mo)
         : k === "otherIncome" ? plannedOtherIncome(plans, mo)
           : k === "income" ? plannedIncome(plans, mo)
-        : k === "spending" ? plannedSpending(plans, subs, mo, debt, cards, config?.cycleCutoffDay || 0)
+        : k === "spending" ? projected[mo]?.budget ?? plannedSpending(plans, subs, mo, debt, cards, config?.cycleCutoffDay || 0)
           : k === "variable" ? plannedVariable(plans, mo)
-            : k === "fixed" ? fixedForMonth(subs, mo, cards, config?.cycleCutoffDay || 0)
+            : k === "fixed" ? projected[mo]?.fixed?.total ?? fixedForMonth(subs, mo, cards, config?.cycleCutoffDay || 0)
               : k === "debt" ? plannedDebt(debt, mo, config?.cycleCutoffDay || 0)
                 : k === "invest" ? plannedInvest(plans, mo)
-                  : k === "net" ? plannedNet(plans, subs, mo, debt, cards, config?.cycleCutoffDay || 0) : 0
+                  : k === "net" ? plannedIncome(plans, mo) - planOf("spending", mo) : 0
   );
   const isActualMonth = (mo) => isMonthClosed(closedMonths, mo) || (entriesByMonth[mo] || []).length > 0;
-  const projected = useMemo(() => Object.fromEntries(months.map(mo => [mo, forecasts?.[mo] ||
-    monthForecast(plans, subs, entriesByMonth[mo], mo, isMonthClosed(closedMonths, mo), debt, cards, config?.cycleCutoffDay)])),
-    [months, forecasts, plans, subs, entriesByMonth, closedMonths, debt, cards, config?.cycleCutoffDay]);
+  const projected = useMemo(() => {
+    const missing = months.filter(m => !forecasts?.[m]);
+    if (!missing.length) return forecasts;
+    return { ...forecasts, ...forecastPeriods({months:missing, plans, subs, entries, cards, debt,
+      cutoff:config?.cycleCutoffDay || 0, closedMonths, feed:subscriptionFeed, today}) };
+  }, [months, forecasts, plans, subs, entries, closedMonths, debt, cards, config?.cycleCutoffDay, subscriptionFeed, today]);
   const forecastOf = (k, mo) => k.startsWith("salaryItem|")
     ? (projected[mo].salaryRecorded ? actualOf(k, mo) : planOf(k, mo))
     : projected[mo][k] ?? planOf(k, mo);
@@ -72,8 +78,7 @@ export function PlanView({ forecasts, plans, onSave, subs, cards, debt, entries,
     let bal = entries.reduce((a, e) => a + (e.ym === prevMo && e.cat === "account" && e.item === "残高" ? e.amount : 0), 0);
     for (const mo of months) {
       const es = entriesByMonth[mo] || [];
-      if (hasBalRecord(es)) bal = balTotalOf(es) - pendingCardClaims(es, cards, mo, config?.cycleCutoffDay || 0);
-      else bal += forecastOf("net", mo);
+      bal = balanceAfterForecast(bal, es, mo, cards, config?.cycleCutoffDay || 0, projected[mo]);
       res[mo] = { bal, anchored: hasBalRecord(es) };
     }
     return res;
@@ -112,7 +117,7 @@ export function PlanView({ forecasts, plans, onSave, subs, cards, debt, entries,
       { k: "net", label: "収支", net: true },
     ];
 
-  const pastPeriod = ym < cycleYm(new Date().toLocaleDateString("sv-SE"), config?.cycleCutoffDay || 0) || isMonthClosed(closedMonths, ym);
+  const pastPeriod = ym < cycleYm(today, config?.cycleCutoffDay || 0) || isMonthClosed(closedMonths, ym);
   const monthResult = pastPeriod ? computeSummary(entriesByMonth[ym] || []) : projected[ym];
   const showBal = mode === "forecast";
 
@@ -239,7 +244,7 @@ export function PlanView({ forecasts, plans, onSave, subs, cards, debt, entries,
           <button key={v} aria-pressed={mode === v} onClick={() => setMode(v)}>{l}</button>
         ))}
       </div>
-      {mode === "forecast" && months.includes(ym) && <MonthExplanation plans={plans} ym={ym} key={ym} result={monthResult} entries={entriesByMonth[ym]} past={pastPeriod} />}
+      {mode === "forecast" && months.includes(ym) && <MonthExplanation onOpenRecurring={onOpenRecurring} plans={plans} ym={ym} key={ym} result={monthResult} entries={entriesByMonth[ym]} past={pastPeriod} />}
       {mode==="plan" && months.includes(ym) && <section className="month-budget"><h3>{ymLabel(ym)}の予算</h3>
         {[{label:"給与の設定",salary:true,k:"salaryIncome"}, {label:"その他の収入",editable:PLAN_OTHER_INCOME,k:"otherIncome"},
           ...variableRows.filter(row=>row.editable),{label:"投資振替",editable:PLAN_INVEST,k:"invest"}].map(row=><button key={row.k} aria-label={`${row.label.replace(/^・/,"")}を編集`} onClick={()=>openEdit(row,ym)}>
@@ -336,7 +341,7 @@ function SalaryRulePreview({ edit }) {
   );
 }
 
-function MonthExplanation({result, entries, past, plans, ym}) {
+function MonthExplanation({result, entries, past, plans, ym, onOpenRecurring}) {
   const [expanded,setExpanded] = useState(true);
   const items = new Map();
   function add(label, amount, recorded, source="", date="") {
@@ -355,7 +360,8 @@ function MonthExplanation({result, entries, past, plans, ym}) {
     }
   }
   for (const bill of result.pendingBills || []) add(bill.label,bill.amount,false,bill.fromFeed?"取得済みの引落予定":"引落見込み",bill.date);
-  add("予算の未充当分",result.budgetRemainder,false,"支出予算");
+  add("固定費の残り",result.remainingFixed,false,"記録・引落予定に未反映の分");
+  add("変動費などの予算残",result.budgetRemainder,false,"支出予算");
   const ranked=[...items.values()].sort((a,b)=>b.amount-a.amount);
   const spending=past?result.expense:result.spending;
   const income=result.income;
@@ -368,6 +374,7 @@ function MonthExplanation({result, entries, past, plans, ym}) {
   const investmentIsActual=past || result.investRecorded;
   return <section className="month-explain">
     <CashComparison title={past?"収支実績":"収支見込み"} income={income} expense={spending} net={result.net} actualIncome={actualIncome} actualSpend={actualSpend} incomeDetails={<IncomeLines entries={entries} plans={plans} ym={ym} forecast={past ? null : result}/>}/>
+    {!past && <FixedBreakdown fixed={result.fixed} onOpenRecurring={onOpenRecurring}/> }
     <div className="major-heading"><h3>{expanded?"支出の内訳":ranked[0]?.date && !ranked[0].recorded?"最大の引落予定":ranked.length?"支出の最大項目":"支出の記録なし"}</h3></div>
     {(expanded?ranked:ranked.slice(0,1)).map((r,i)=><div className="driver" key={r.key}>
       <div><b>{r.label}</b><strong>{yen(r.amount)}</strong></div>

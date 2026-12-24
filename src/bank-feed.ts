@@ -16,6 +16,8 @@ export interface BankSnapshot {
   version: 1;
   checkedAt: string;
   coverage: string;
+  cardCoverage?: Array<{ account:string; status:'complete'|'failed'|'partial';
+    from:string; through:string; checkedAt:string }>;
   transactions: Record<string, BankTransaction>;
 }
 const record = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);

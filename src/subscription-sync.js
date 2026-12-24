@@ -1,3 +1,5 @@
+import { bankTransactions } from './bank-feed';
+import { applySignals, overdue, statementCheck } from './subscription-signals.js';
 import { classifyCardRows } from './card-purposes.js';
 
 const iso = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
@@ -81,10 +83,35 @@ const copyFields = row => Object.fromEntries(editable.map(k => [k, row[k] ?? '']
  * canceledOn?, endDate? (last service day), renewal?, amount?, startDate?.
  */
 export function reconcileSubscriptions(saved = [], feed, today = subscriptionToday()) {
-  if (!feed?.bankSnapshot?.transactions) return saved;
-  const cutoff = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
+  return applySignals(reconcileWindow(saved, feed, today, 1), feed, today, saved);
+}
+
+// 計画の要確認用のみ。通常の同期、保存内容、契約状態には混ぜない。
+// 元の取得結果に前年分が残っている場合に限り、年払い候補を再評価する。
+export function planningEvidence(feed, today = subscriptionToday()) {
+  const refunds = new Map(), inferredAnnual = new Map(), annualWatch = [];
+  if (feed?.bankSnapshot?.transactions) {
+    const cutoff = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
+    for (const s of applySignals(reconcileWindow([], feed, today, 2, refunds), feed, today)) {
+      const x = s.subscriptionSync;
+      if (s.cycle !== 'yearly' || !x.cycleKnown || !iso(x.lastChargedOn)
+          || !iso(s.renewal) || x.status === 'canceled' || x.conflict || s.endDate || x.evidence.length) continue;
+      if (x.lastChargedOn < cutoff) annualWatch.push(s);
+      else if (x.cycleBasis === '請求間隔' && x.history.length >= 2
+          && x.history.every(b => b.card === s.card && b.amount === s.amount)) {
+        inferredAnnual.set(x.key, s);
+      }
+    }
+  }
+  return { annualWatch, inferredAnnual, refunds, statementComplete:statementCheck(feed?.bankSnapshot,today) };
+}
+
+function reconcileWindow(saved, feed, today, years, refunds) {
+  if (!feed?.bankSnapshot?.transactions && !feed?.subscriptionContracts) return saved;
+  const cutoff = `${Number(today.slice(0, 4)) - years}${today.slice(4)}`;
   const groups = new Map();
-  const inputRows = Object.values(feed.bankSnapshot.transactions).filter(r => r && typeof r.description === 'string');
+  const inputRows = feed.bankSnapshot?.version === 1 ? bankTransactions(feed.bankSnapshot)
+    : Object.values(feed.bankSnapshot?.transactions || {}).filter(r => r && typeof r.description === 'string');
   for (const row of classifyCardRows(inputRows)) {
     if (!row.id?.startsWith('mf-card:') || !iso(row.date) || row.date < cutoff || row.date > today || !Number.isSafeInteger(row.amount)) continue;
     const knownMerchant = /^ヤンマガCLUB$/i.test(row.description) ? 'ヤンマガCLUB' : /^ココデデジタル$/.test(row.description) ? 'FLASH Prime' : /^y\.u mobile サ[ー-]ビス利用料$/i.test(row.description) ? 'y.u mobile' : '';
@@ -109,9 +136,19 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
       const matches = group.rows.filter(r => r.amount === -refund.amount && r.account === refund.account && r.date <= refund.date && dayNumber(refund.date) - dayNumber(r.date) <= 45 && !refunded.has(r.id));
       if (matches.length === 1) refunded.add(matches[0].id);
     }
+    // 候補自体が消えても、比較欄で保存済みの古い明細を打ち消せるようにする。
+    if (refunds && refunded.size) refunds.set(group.key,
+      group.rows.filter(r => r.amount < 0 && refunded.has(r.id))
+        .map(r => ({ id:r.id, date:r.date, amount:-r.amount, card:r.account || '' })));
     const charges = group.rows.filter(r => r.amount < 0 && !refunded.has(r.id));
     const last = charges.at(-1);
-    const fact = Object.assign({}, ...group.facts);
+    const fact = {};
+    for (const f of group.facts) {
+      if (f.status === 'active' || f.status === 'canceled') {
+        Object.assign(fact, { canceledOn:f.status === 'canceled' ? f.observedOn : '', endDate:'', renewal:'' });
+      }
+      Object.assign(fact,f);
+    }
     if (!last && !group.facts.length) continue;
     const inference = inferCycle(charges);
     const cycle = ['monthly', 'yearly'].includes(fact.cycle) ? fact.cycle : inference.cycle;
@@ -126,8 +163,8 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
     let renewal = iso(fact.renewal) && (!last || fact.renewal > last.date) ? fact.renewal : last && cycleKnown && (!multiple || recurringBundle) ? advance(last.date, cycle, preferredDay) : '';
     const canceled = fact.status === 'canceled';
     if (canceled) renewal = '';
-    const stale = !!renewal && dayNumber(today) > dayNumber(renewal) + 15;
-    const conflict = canceled && last && iso(fact.endDate) && dayNumber(last.date) > dayNumber(fact.endDate) + 7;
+    const stale = overdue(renewal,today);
+
     const status = canceled ? 'canceled' : cycleKnown && !stale && (!multiple || recurringBundle) ? 'observed' : 'unconfirmed';
     const plan = fact.plan && (!last || fact.observedOn >= last.date) ? fact.plan : last?.plan || fact.plan || '';
     const row = {
@@ -138,7 +175,7 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
         key: group.key, channel: group.channel, status, cycleKnown,
         cycleBasis: fact.cycle ? '契約情報' : inference.basis, renewalEstimated: !!renewal && renewal !== fact.renewal,
         lastChargedOn: last?.date || '', lastAmount: last ? -last.amount : null,
-        canceledOn: fact.canceledOn || '', evidence: group.facts.map(f => f.id), conflict: !!conflict,
+        canceledOn: fact.canceledOn || '', evidence: group.facts.map(f => f.id), activeOn:group.facts.filter(f=>f.status === 'active').at(-1)?.observedOn || '',
         includeInForecast: status === 'observed' && (!multiple || recurringBundle) && (!iso(fact.endDate) || today <= fact.endDate),
         periodEndEstimate: last && cycleKnown && (!multiple || recurringBundle) ? new Date(Date.parse(advance(last.date, cycle, preferredDay) + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10) : '',
         recurringChargeCount: recurringBundle ? latestCharges.length : 1,
@@ -157,6 +194,8 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
     if (index < 0) { result.push(candidate); continue; }
     const old = result[index], base = old.subscriptionSync?.base;
     const merged = { ...old, subscriptionSync: candidate.subscriptionSync };
+    // A saved name-only match does not verify a payment channel for mail.
+    if (sameKey < 0 || old.subscriptionSync?.manualMatch) merged.subscriptionSync.manualMatch = true;
     for (const field of editable) {
       if (base ? (old[field] ?? '') === (base[field] ?? '') : !old[field]) merged[field] = candidate[field];
     }
@@ -179,18 +218,19 @@ export function reconcileSubscriptions(saved = [], feed, today = subscriptionTod
 
 export function subscriptionStatus(sub, today = subscriptionToday()) {
   const sync = sub.subscriptionSync;
+  if (sync?.conflict && sub.endDate && sync.lastChargedOn <= sub.endDate) return '解約手続き後の請求あり';
   if (sync?.conflict) return '終了後の請求あり';
   if (sync?.status === 'canceled') return sub.endDate && sub.endDate >= today ? '解約済み・利用期間中' : '解約済み';
   if (sub.endDate && sub.endDate < today) return '終了';
   if (sub.endDate && sub.endDate >= today && (!sub.startDate || sub.startDate <= today)) return '利用期間中';
-  if (sync?.status === 'unconfirmed' && sync.periodEndEstimate && dayNumber(today) > dayNumber(sync.periodEndEstimate) + 16) return '終了見込み';
+  if (sync?.likelyEnded && overdue(sub.renewal,today)) return '終了見込み';
   if (sync?.status === 'unconfirmed') return '継続未確認';
-  return sync ? '継続見込み' : '手入力';
+  return sync ? '継続中' : '手入力';
 }
 
 export function subscriptionGroup(sub, today = subscriptionToday()) {
   const status = subscriptionStatus(sub, today);
-  if (status === '終了後の請求あり' || status === '継続未確認' || status === '手入力') return '要確認';
+  if (status === '解約手続き後の請求あり' || status === '終了後の請求あり' || status === '継続未確認' || status === '手入力') return '要確認';
   if (status === '終了見込み') return '終了見込み';
   if (status.startsWith('解約済み') || status === '終了') return '解約・終了';
   return '継続・利用期間中';
