@@ -22,7 +22,7 @@ GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 TERMS = '{解約 キャンセル 自動更新 退会 購読停止 更新停止 cancelled canceled cancellation "will not renew" "turned off"}'
 FINAL = re.compile(
-    r'(?:解約|キャンセル|退会)(?:のお?手続き|手続き)?(?:が|は|を)?(?:正常に)?完了しました'
+    r'(?:解約|キャンセル|退会)(?:のお?手続き|手続き)?(?:が|は|を)?(?:正常に)?完了(?:し|いたし|致し)ました'
     r'|(?:サブスクリプション|定期購入|有料会員|契約|プラン)(?:を|は|が)(?:解約|キャンセル)(?:され|し)ました'
     r'|自動更新(?:が|を|は)(?:オフに|停止)(?:され|し|なり)ました'
     r'|\b(?:subscription|membership|plan) (?:has been|is|was) cancel(?:l)?ed\b'
@@ -30,7 +30,7 @@ FINAL = re.compile(
 UNSAFE = re.compile(
     r'完了しました(?:ら|か|と表示)|解約しました(?:ら|か)|解約完了の例|未完了|失敗|できません|できませんでした|解約方法|解約の方法|解約申請|申請を受|受付|予約|手続き中|取消|取り消|撤回|再開|再登録|ご注文|注文の|配送|返金|した場合|よくある質問|解約予定|完了していません'
     r'|how to|order\b|request(?:ed)?\b|pending|failed|reactivated|resumed|not cancel|if .{0,80}cancel|confirm your|action required|refund|\?', re.I)
-END = re.compile(r'(?:ご?利用期限|ご?利用終了日|契約終了日|有効期限|access until|expires on|ends on)\s*(?:は|:)?\s*', re.I)
+END = re.compile(r'(?:ご?利用期限(?!日[ま後])日?|ご?利用終了日|契約が終了する|契約終了日|有効期限|access until|expires on|ends on)\s*(?:は|:)?\s*', re.I)
 
 
 def normalized(s):
@@ -76,14 +76,38 @@ def text_body(msg):
     return normalized(text)
 
 
-def authenticated(msg, sender):
+def authenticated(msg, sender, parent=None):
     headers = msg.get_all('Authentication-Results', [])
-    if len(headers) != 1:
+    if not headers:
         return False
+    # Only trust the top Gmail result. Ignore an upstream relay only with an exact signature.
     auth = normalized(headers[0])
-    domain = re.escape(sender.split('@')[1])
-    return auth.startswith('mx.google.com;') and bool(re.search(
-        r';\s*dmarc=pass\b[^;]*\bheader\.from=' + domain + r'(?=\s|;|$)', auth))
+    if not auth.startswith('mx.google.com;') or any(
+            normalized(h).startswith('mx.google.com;') for h in headers[1:]):
+        return False
+    domain = sender.split('@')[1]
+    if parent and not domain.endswith('.' + parent):
+        return False
+    aligned = re.search(r';\s*dmarc=pass\b[^;]*\bheader\.from='
+                        + re.escape(parent or domain) + r'(?=\s|;|$)',auth)
+    signed = re.search(r';\s*dkim=pass\b[^;]*\bheader\.i=[^@;\s]*@'
+                       + re.escape(domain) + r'(?=\s|;|$)',auth)
+    return bool(aligned and (signed or (not parent and len(headers) == 1)))
+
+
+def completed(subject, body):
+    match = FINAL.search(body)
+    if not match or UNSAFE.search(subject):
+        return False
+    if not UNSAFE.search(body):
+        return True
+    # Only a definitive subject and a matching statement near the beginning
+    # may override help text in the footer. Keep contradictions pending.
+    if not re.search(r'(?:解約|退会)(?:処理|手続き)?完了|メンバーシップのキャンセル|membership has been cancel(?:l)?ed',subject):
+        return False
+    if match.start() > 450 or UNSAFE.search(body[:match.end()]):
+        return False
+    return not re.search(r'未完了|キャンセルでき|解約でき|申請中|解約受付|申請受付|解約予定|処理に失敗|完了しました(?:ら|か|と表示)|(?:再開|再登録|撤回|取消|取り消し)(?:を|が)?(?:し|され)ました|reactivated|resumed|not cancel|pending|failed|refund',body)
 
 
 def classify(item, rules, now):
@@ -100,14 +124,14 @@ def classify(item, rules, now):
         return None
     sender = origin.addresses[0].addr_spec.lower()
     subject = normalized(msg['Subject'])
-    if re.match(r'^(?:fwd?|re|転送|返信)\s*:', subject) or not authenticated(msg, sender):
+    if re.match(r'^(?:fwd?|re|転送|返信)\s*:', subject):
         return None
     body = text_body(msg)
     content = subject + ' ' + body
     if not re.search('解約|キャンセル|自動更新|退会|購読停止|更新停止|cancel|will not renew|turned off', content):
         return None
     matches = [r for r in rules if sender == r['sender'].lower() and normalized(r['product']) in content]
-    if not matches:
+    if not matches or not all(authenticated(msg,sender,r.get('dmarcDomain')) for r in matches):
         return None
     observed = datetime.fromtimestamp(t, JST).date().isoformat()
     result = {'observedOn':observed, 'status':'review'}
@@ -120,8 +144,8 @@ def classify(item, rules, now):
         if normalized(rule['plan']) not in content:
             return result
     # Require explicit completion in the current body and a subscription context.
-    if (not FINAL.search(body) or UNSAFE.search(content) or '\ufffd' in content
-        or not re.search('定期購入|サブスク|契約|会員|プラン|自動更新|購読|月額|年額|subscription|membership|plan|auto[- ]?renewal',content)
+    if (not completed(subject,body) or '\ufffd' in content
+        or not re.search('定期購入|サブスク|契約|会員|メンバーシップ|プラン|自動更新|購読|月額|年額|subscription|membership|plan|auto[- ]?renewal',content)
         or not re.search('解約|キャンセル|退会|自動更新|購読停止|更新停止|cancel|will not renew|turned off',subject)
         or normalized(rule['product']) not in body):
         return result

@@ -148,3 +148,32 @@ class TestMail(unittest.TestCase):
             with patch.object(m,'request',side_effect=transport):
                 m.get_gmail()('/profile',{})
                 m.publish(cfg['user_id'],scan())
+
+    def test_transactional_notice_with_help_footer(self):
+        title = '動画プラン 解約処理完了のお知らせ'
+        clear = '動画プラン 解約のお手続きが完了しました。'
+        footer = ' よくある質問 ご注文番号の見方 ご利用期限日まではご利用いただけます。'
+        self.assertEqual(parse(clear + footer,title)['status'],'canceled')
+        self.assertEqual(parse(clear + " ご利用期限日: 2026年12月7日" + footer,title)["endDate"],"2026-12-07")
+        self.assertEqual(parse(clear + ' その後、再登録しました。'+footer,title)['status'],'review')
+        self.assertEqual(parse(clear + footer,'解約方法')['status'],'review')
+        self.assertEqual(parse('ご注文のキャンセルが完了しました。'+footer,title)['status'],'review')
+        self.assertEqual(parse('動画プランの解約が完了いたしました。')['status'],'canceled')
+
+    def test_additional_relay_result_requires_signature(self):
+        sender = 'notice@store.example.invalid'
+        dkim = 'mx.google.com; dkim=pass header.i=@store.example.invalid; '
+        passed = 'dmarc=pass header.from=store.example.invalid'
+        msg = EmailMessage()
+        msg['Authentication-Results'] = dkim+passed
+        msg['Authentication-Results'] = 'relay.example.invalid; dkim=pass'
+        self.assertTrue(m.authenticated(msg,sender))
+        self.assertFalse(m.authenticated(msg,sender,'other.invalid'))
+        msg.replace_header('Authentication-Results',dkim+'dmarc=pass header.from=example.invalid')
+        self.assertFalse(m.authenticated(msg,sender))
+        self.assertTrue(m.authenticated(msg,sender,'example.invalid'))
+        msg.replace_header('Authentication-Results','mx.google.com; '+passed)
+        self.assertFalse(m.authenticated(msg,sender))
+        msg.replace_header('Authentication-Results',dkim+passed)
+        msg['Authentication-Results'] = dkim+passed
+        self.assertFalse(m.authenticated(msg,sender))
