@@ -39,17 +39,26 @@ export function forecastPeriods({ months, plans, subs = [], entries = [], cards 
     const bills = upcomingDebits(rows,cards,debt,[],cutoff,ym,cycleStartDate(ym,cutoff),30,
       snapshot?.upcomingCardDebits,purchases);
     const raw = fixedOutlook(subs,ym,{today,cards,cutoffDay:cutoff,...evidence});
+    // 同じ締日・支払日のカードだけをまとめ、共通名の明細は個別カードに割り振らない。
+    const telecom = new Map();
+    for (const p of purchases) {
+      if (!/^(ソフトバンクM|ドコモご利用料金|povoご利用料金)/i.test(p.description)) continue;
+      const shared = p.account === '三井住友カード';
+      const eligible = shared ? cards.filter(c=>/^SMCC\b/i.test(c.name)) : [cardForPurchase(p.account,cards)];
+      const dates = new Set(eligible.map(c=>cardPaymentDate(p.date,c)));
+      const [due] = dates;
+      if (!due || dates.size !== 1 || cycleYm(due,cutoff) !== ym) continue;
+      const key = p.account+'|'+due;
+      const row = telecom.get(key) || {key,account:p.account,due,actual:0,eligible,shared};
+      row.actual -= p.amount;
+      telecom.set(key,row);
+    }
+    // 予算は明細が届くまでの代替。確定したカード総額には再加算しない。
+    const actuals = [...telecom.values()];
+    raw.lines = raw.lines.filter(line => !line.budgetOnly || !actuals.some(t =>
+      t.due === line.paymentDate && t.eligible.some(c=>c?.name === line.card)));
     const fixed = reconcileFixedCosts(raw,rows,bills,computeSummary(rows).cashOut,purchaseTotals);
-    // 共通の請求名は個別カードへ配賦せず、予算との参考比較にだけ使う。
-    fixed.budgets = fixed.budgets.map(line => {
-      const card = cards.find(c => c.name === line.card);
-      const charges = purchases.filter(p => (p.account === line.card ||
-          (/^SMCC\b/i.test(line.card) && p.account === '三井住友カード'))
-        && cardPaymentDate(p.date,card) === line.paymentDate
-        && /^(ソフトバンクM|ドコモご利用料金|povoご利用料金)/i.test(p.description));
-      return {...line, actual:charges.length ? charges.reduce((sum,p)=>sum-p.amount,0) : null,
-        shared:charges.some(p=>p.account !== line.card)};
-    });
+    fixed.telecom = actuals;
     const review = fixed.review.map(row => ({...row,name:names.get(row.id)}));
     const result = monthForecast(plans,subs,rows,ym,false,debt,cards,cutoff,bills,{...fixed,review,warning});
     return [ym,result];

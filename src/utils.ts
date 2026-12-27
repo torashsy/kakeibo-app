@@ -545,15 +545,8 @@ export const SEED_MEMOS: Memo[] = [
   { id: uid(), title: "誕生日プレゼント", amount: 7000, body: "", category: "交際費", ym: "2026-06" },
 ];
 
-// サブスク管理の初期データ。cycle は "monthly"(月額) / "yearly"(年払い)。
-// card は所有カード名、renewal は次回更新日(YYYY-MM-DD)。収支には計上しない。
-export const SEED_SUBS: Sub[] = [
-  { id: uid(), name: "Netflix", amount: 1490, cycle: "monthly", category: "サブスク", card: "SMCC Gold", renewal: "", plan: "スタンダード", note: "" },
-  { id: uid(), name: "Spotify", amount: 980, cycle: "monthly", category: "サブスク", card: "", renewal: "", plan: "", note: "" },
-  { id: uid(), name: "Amazon Prime", amount: 5900, cycle: "yearly", category: "サブスク", card: "JCB Gold", renewal: "2026-11-01", plan: "年間プラン", note: "" },
-  { id: uid(), name: "通信費", amount: 4500, cycle: "monthly", category: "通信", card: "SMCC Gold", renewal: "", plan: "", note: "スマホ" },
-];
-
+// 実績や登録がない契約を初期費用として計上しない。
+export const SEED_SUBS: Sub[] = [];
 
 // ===== 計画(plan) =====
 // 年度(4月開始)の12か月の ym を返す

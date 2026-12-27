@@ -112,3 +112,13 @@ test('明細・未確認分・他の支出を足しても、支出内訳と総�
     expect(v.fixed.total).toBe(v.fixed.confirmed+v.fixed.expected+v.fixed.atRisk);
   }
 });
+
+test('通信費はカード別の請求が未確定でも明細を優先し、手入力なしでも同じ金額を表示',()=>{
+  const extra=[{id:'budget',name:'通信費',category:'通信',amount:4500,cycle:'monthly',card:'A'}];
+  const rows=[{...tx('mobile','2026-12-01',1800),description:'povoご利用料金',subscriptionLabel:''}];
+  const actual=run({rows});
+  expect(actual.fixed.telecom[0].actual).toBe(1800);
+  expect(run({rows,extra}).spending).toBe(actual.spending);
+  expect(run({rows,extra}).fixed.lines.some(r=>r.subId==='budget')).toBe(false);
+  expect(run({rows:[],extra}).fixed.expected).toBe(4500);
+});

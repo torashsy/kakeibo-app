@@ -267,7 +267,7 @@ export function reconcileFixedCosts(raw: ReturnType<typeof fixedOutlook>,
   const recorded = new Map<string,number>();
   for (const e of entries) if (e.cat === 'card')
     recorded.set(e.item, (recorded.get(e.item) ?? 0) + Math.abs(e.amount));
-  const budgets: Line[] = [], blocked: Line[] = [], lines: Line[] = [];
+  const blocked: Line[] = [], lines: Line[] = [];
   const byCard = new Map<string,Line[]>();
   for (const line of raw.lines) {
     if (!byCard.has(line.card)) byCard.set(line.card, []);
@@ -283,7 +283,6 @@ export function reconcileFixedCosts(raw: ReturnType<typeof fixedOutlook>,
     for (const line of group) {
       // 日付指定のない通信費は予算枠。確定した同日請求に予算を追加しない。
       if (line.budgetOnly && pending.some(b => b.status === 'confirmed' && b.date === line.paymentDate)) {
-        budgets.push(line);
         continue;
       }
       const observed = line.kind === 'confirmed' || !!line.sourceId;
@@ -316,6 +315,6 @@ export function reconcileFixedCosts(raw: ReturnType<typeof fixedOutlook>,
   const sum = (kind: Kind) => lines.reduce((n,l)=>n+(l.kind === kind ? l.amount : 0),0);
   const confirmed = sum('confirmed'), expected = sum('expected'), atRisk = sum('atRisk');
   return {confirmed, expected, atRisk, total:confirmed+expected+atRisk,
-    remainder, outstanding, lines, blocked, budgets, annual:raw.annual, unpriced:raw.unpriced,
+    remainder, outstanding, lines, blocked, annual:raw.annual, unpriced:raw.unpriced,
     review:[...issues].map(([id,reasons])=>({id,reasons}))};
 }

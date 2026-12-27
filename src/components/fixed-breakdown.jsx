@@ -28,14 +28,13 @@ export function FixedBreakdown({ fixed, onOpenRecurring, home = false }) {
             </div>)}
           </div>;
         })}
-        {fixed.budgets?.map(b => <div key={b.subId} className="fixed-group">
-          <h4>通信費 · 予算と比較</h4>
-          <div className="fixed-line"><span>予算<small>カード請求を優先・加算なし</small></span><span>{yen(b.amount)}</span></div>
-          {b.actual !== null && <div className="fixed-line">
-            <span>利用明細<small>{b.shared ? '三井住友カード合計・参考' : b.card}</small></span>
-            <span>{yen(b.actual)}</span>
-          </div>}
-        </div>)}
+        {!!fixed.telecom?.length && <div className="fixed-group">
+          <h4>通信費 · カード利用実績</h4>
+          {fixed.telecom.map(t => <div className="fixed-line" key={t.key}>
+            <span>{t.account}<small>{t.due.slice(5).replace('-','/')} 引落分{t.shared ? ' · 合算' : ''}</small></span>
+            <span>{yen(t.actual)}</span>
+          </div>)}
+        </div>}
         {fixed.annual.length > 0 && <div className="fixed-group">
           <h4>年払いの月換算</h4>
           <p>年額を支払月にだけ計上します。</p>
