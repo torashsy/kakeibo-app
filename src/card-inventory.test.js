@@ -31,3 +31,11 @@ it('separates actual card annual fees from merchant memberships and excludes ban
  const r=cardInventory([],{ 'mf-card:a':{account:'VIEW',date:'2026-10-31',amount:-11000,description:'カード年会費'},'mf-card:b':{account:'JAL',date:'2026-07-13',amount:-500,description:'TOHO-ONE 年会費'},'bank:c':{account:'Bank',date:'2026-11-01',amount:-100,description:'カード年会費'}});
  expect(r.feeCharges).toEqual([{id:'mf-card:a',name:'VIEW',date:'2026-10-31',amount:11000}]);expect(r.annualFees).toBe(0);
 });
+it('preserves owner status through activity and separates cancellation requests from closed contracts',()=>{
+ const audit={cards:[{id:'a',name:'A',status:'owner_active',sourceNames:['A']},{id:'b',name:'B',status:'cancellation_requested',sourceNames:['B']}]};
+ const result=auditedCardInventory(audit,{'mf-card:a':{account:'A',date:'2026-12-27'},'mf-card:b':{account:'B',date:'2026-12-27'}});
+ expect(result.confirmed.map(c=>c.id)).toEqual(['a']);
+ expect(result.cancelling.map(c=>c.id)).toEqual(['b']);
+ expect(result.verified.length+result.pending.length+result.closed.length).toBe(0);
+ expect(result.used).toHaveLength(1);
+});

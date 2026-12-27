@@ -34,9 +34,11 @@ export function auditedCardInventory(audit,transactions={}){
       if(!String(tx?.id||id).startsWith('mf-card:')||!card.sourceNames?.includes(tx.account)||!tx.date)continue;
       if(!card.lastActivity||tx.date>card.lastActivity)card.lastActivity=tx.date;
     }
-    if(card.lastActivity&&card.status!=='verified')card.status='activity';
+    if(card.lastActivity&&!['verified','owner_active','cancellation_requested'].includes(card.status))card.status='activity';
   }
   const all=[...records.values()];
-  const used=all.filter(c=>['activity','verified'].includes(c.status));
-  return {records:all,used,verified:all.filter(c=>c.status==='verified'),pending:all.filter(c=>!['activity','verified'].includes(c.status)&&!closedStatuses.includes(c.status)),closed:all.filter(c=>closedStatuses.includes(c.status))};
+  const used=all.filter(c=>['activity','verified','owner_active'].includes(c.status));
+  const cancelling=all.filter(c=>c.status==='cancellation_requested');
+  const confirmed=used.filter(c=>['verified','owner_active'].includes(c.status));
+  return {records:all,used,cancelling,confirmed,verified:all.filter(c=>c.status==='verified'),pending:all.filter(c=>!['activity','verified','owner_active','cancellation_requested'].includes(c.status)&&!closedStatuses.includes(c.status)),closed:all.filter(c=>closedStatuses.includes(c.status))};
 }
