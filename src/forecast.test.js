@@ -1,7 +1,7 @@
 import { test, expect } from 'vitest';
 import { forecastPeriods } from './forecast.js';
 import { reconcileSubscriptions } from './subscription-sync.js';
-import { annualOutlook, balanceAfterForecast, planMonths } from './utils';
+import { cardBreakdown, annualOutlook, balanceAfterForecast, planMonths } from './utils';
 
 const today='2026-12-24', jan='2027-01';
 const cards=['A','B'].map(name=>({name,cutoffDay:31,paymentDay:10}));
@@ -132,4 +132,10 @@ test('銀行引落の総額とカード積立を分け、実績・見込みの�
     expect(v.pendingBills).toHaveLength(0);
     expect(balanceAfterForecast(4000,entries,jan,cards,0,v)).toBe(2000);
   }
+});
+
+test('登録一覧にない引落先も請求内訳と合計に含む',()=>{
+  const rows=cardBreakdown(cards,{},[],[{cat:'card',item:'Other',amount:123,ym:jan}],jan);
+  expect(rows.map(r=>[r.name,r.total])).toEqual([['Other',123]]);
+  expect(cards).toHaveLength(2);
 });

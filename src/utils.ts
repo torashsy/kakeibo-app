@@ -1222,8 +1222,19 @@ export const debtValueTotal = (value: unknown): number => {
 
 // カード請求額を「残債(分割払いのスケジュール分)」と「それ以外」に分けた内訳。
 // サマリのカード請求セルをタップした時の展開表示に使う。金額のみで収支計算には影響しない。
+export function recordedCards(cards: Card[], entries: Entry[]): Card[] {
+  const list = [...(cards || [])];
+  const names = new Set(list.map(c=>c.name));
+  for (const e of entries) {
+    if (e.cat !== 'card' || !e.item || names.has(e.item)) continue;
+    names.add(e.item);
+    list.push({id:'recorded:'+e.item, name:e.item});
+  }
+  return list;
+}
+
 export function cardBreakdown(cards: Card[], debt: Record<string, Record<string, unknown>>, memos: Memo[], monthEntries: Entry[], ym: string): CardBreakdownRow[] {
-  return (cards || [])
+  return recordedCards(cards, monthEntries)
     .map((c) => {
       const total = monthEntries.reduce((a, e) => a + (e.cat === "card" && e.item === c.name ? Math.abs(e.amount) : 0), 0);
       const debtPortion = Math.min(total, debtValueTotal(debt && debt[c.name] && debt[c.name][ym]));
