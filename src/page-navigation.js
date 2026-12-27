@@ -30,7 +30,7 @@ export function usePageNavigation() {
   }, []);
 
   useLayoutEffect(() => {
-    document.title = pageLabel(page) + " · 家計簿";
+    document.title = pageLabel(page) + " · ¥ield";
     if (destinationY.current !== null) {
       window.scrollTo({ top:destinationY.current, behavior:"instant" });
       destinationY.current = null;
