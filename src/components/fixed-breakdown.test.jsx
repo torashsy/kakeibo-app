@@ -94,3 +94,24 @@ test('支払月以外は年額を月割りで支出に入れない',()=>{
   expect(detail(v)).toContain('約¥1,000 / 月');
   expect(detail(v)).toContain('2027年4月');
 });
+
+test('ホームは固定費の合計だけを常時表示し、警告は計画の詳細に限定する',()=>{
+  const v=sample(bill('2026-11-08'));
+  const fixed=forecasts(v)[v.ym].fixed;
+  const html=renderToStaticMarkup(<FixedBreakdown home fixed={fixed}/>);
+  expect(html).toContain('<details><summary>');
+  expect(html).not.toMatch(/fixed-warning|fixed-caution/);
+  expect(detail(v)).toContain('fixed-caution');
+});
+test('ポイントと従量料金は円の定額に含めず、同額のApple明細は推定のまま一度だけ表示',()=>{
+  const r=bill('2026-11-08');
+  const v=sample({...r,description:'APPLE.COM/BILL'}, {...bill('2026-12-09'),description:'APPLE.COM/BILL',subscriptionLabel:''});
+  const contracts=['points','mobile'].map(id=>({id,key:id+'|直接',channel:'直接',name:id,observedOn:today,
+    status:'active',cycle:'monthly',evidence:'notice',cashAmountConfirmed:false,
+    ...(id==='points'?{paymentMethod:'points',pointsCost:100}:{priceRange:'変動'})}));
+  v.subscriptionFeed.subscriptionContracts=contracts;
+  v.subs=reconcileSubscriptions([],v.subscriptionFeed,today);
+  expect(v.subs.find(s=>s.name==='points').subscriptionSync.pointsCost).toBe(100);
+  expect(v.subs.some(s=>s.subscriptionSync.possibleCharge)).toBe(true);
+  expect(forecasts(v)[v.ym].fixed.unpriced).toBe(0);
+});

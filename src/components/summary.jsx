@@ -52,7 +52,7 @@ export function Summary({ today = subscriptionToday(), onOpenRecurring, section,
         <CashComparison title={showOutlook ? "収支見込み" : "収支実績"}
           income={showOutlook ? forecast.income : summary.income} expense={showOutlook ? forecast.spending : summary.expense}
           net={showOutlook ? forecast.net : summary.net} incomeDetails={<IncomeLines entries={monthEntries} forecast={showOutlook ? forecast : null} plans={plans} ym={ym}/>}/>
-        {showOutlook && <FixedBreakdown fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>}
+        {showOutlook && <FixedBreakdown home fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>}
         <details className="actual-disclosure">
           <summary>収支実績</summary>
           <div className="actual-detail">
@@ -94,7 +94,7 @@ export function Summary({ today = subscriptionToday(), onOpenRecurring, section,
         {[["給与",forecast.salaryIncome,forecast.salaryRecorded], ["その他収入",forecast.otherIncome,forecast.otherRecorded],
           ["支出",forecast.spending,forecast.spendingSource], ["投資振替",forecast.invest,forecast.investRecorded]].map(([label,amount,source]) =>
           <div key={label} style={alignedRow}><span>{label} <small>{typeof source === "string" ? source : source ? "実績" : "計画"}</small></span><strong style={alignedAmount}>{yen(amount)}</strong></div>)}
-        <FixedBreakdown fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>
+        <FixedBreakdown home fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>
       </section>}
       {showOutlook && <SpendingMeter budget={forecast.budget} plans={plans} subs={subs} cards={cards} debt={debt} monthEntries={monthEntries} ym={ym} startDay={config.cycleCutoffDay} />}
       {showOutlook && <AnnualOutlookCard forecasts={forecasts} plans={plans} subs={subs} cards={cards} debt={debt} entries={entries} closedMonths={closedMonths} config={config} ym={ym} onOpenPlan={onOpenPlan} />}

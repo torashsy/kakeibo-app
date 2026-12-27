@@ -51,6 +51,9 @@ function inferCycle(rows) {
       (label === 'NHKオンデマンド' && rows.at(-1)?.amount === -990)) {
     return { cycle: 'monthly', basis: 'サービスの月額料金' };
   }
+  if (label === 'Langmate PREMIUM+Smile' && rows.at(-1)?.amount === -2300
+      && /apple[. ]com[ /]bill/i.test(rows.at(-1)?.description))
+    return { cycle:'monthly', basis:'App Store・1ヶ月割引プラン' };
   const dates = [...new Set(rows.map(r => r.date))].sort();
   const gaps = dates.slice(1).map((d, i) => dayNumber(d) - dayNumber(dates[i]));
   if (gaps.length >= 2 && gaps.filter(d => d >= 20 && d <= 40).length / gaps.length >= .6) return { cycle: 'monthly', basis: '請求間隔' };
@@ -112,9 +115,17 @@ function reconcileWindow(saved, feed, today, years, refunds) {
   const groups = new Map();
   const inputRows = feed.bankSnapshot?.version === 1 ? bankTransactions(feed.bankSnapshot)
     : Object.values(feed.bankSnapshot?.transactions || {}).filter(r => r && typeof r.description === 'string');
+  const contracts = new Set(Object.values(feed.subscriptionContracts || {})
+    .filter(f => f?.evidence && iso(f.observedOn) && f.observedOn <= today).map(f => f.key));
+  const aliases = new Map([['インターネットイニシアティブ','IIJ'],['東京海上日動火災保険株式会社','東京海上日動']]);
+  const premiumAccounts = new Set(inputRows.filter(r => r.subscriptionLabel === 'X Premium'
+    && /X CORP\. PAID FEATURES/i.test(r.description) && r.date <= today).map(r => r.account));
   for (const row of classifyCardRows(inputRows)) {
     if (!row.id?.startsWith('mf-card:') || !iso(row.date) || row.date < cutoff || row.date > today || !Number.isSafeInteger(row.amount)) continue;
-    const knownMerchant = /^ヤンマガCLUB$/i.test(row.description) ? 'ヤンマガCLUB' : /^ココデデジタル$/.test(row.description) ? 'FLASH Prime' : /^y\.u mobile サ[ー-]ビス利用料$/i.test(row.description) ? 'y.u mobile' : '';
+    const alias = aliases.get(row.description);
+    const knownMerchant = alias && contracts.has(norm(alias)+'|直接') ? alias
+      : /^X CORP\. PAID FEATURES(?: \d+)?$/i.test(row.description) && premiumAccounts.has(row.account) ? 'X Premium'
+      : /^ヤンマガCLUB$/i.test(row.description) ? 'ヤンマガCLUB' : /^ココデデジタル$/.test(row.description) ? 'FLASH Prime' : /^y\.u mobile サ[ー-]ビス利用料$/i.test(row.description) ? 'y.u mobile' : '';
     for (const part of parts(knownMerchant ? { ...row, subscriptionLabel: knownMerchant } : row)) {
       const identity = subscriptionIdentity(part.label, row.description);
       if (!groups.has(identity.key)) groups.set(identity.key, { ...identity, rows: [], facts: [] });
@@ -159,7 +170,9 @@ function reconcileWindow(saved, feed, today, years, refunds) {
     const recurringBundle = cycle === 'monthly' && repeatsMonthlyBundle(charges, latestCharges);
     const lastMonthAmount = latestCharges.reduce((a, r) => a - r.amount, 0);
     const amount = Number.isSafeInteger(fact.amount) && fact.amount >= 0 && (!last || fact.observedOn >= last.date) ? fact.amount : last ? (multiple ? lastMonthAmount : -last.amount) : '';
-    const preferredDay = last ? Number(last.date.slice(8)) : undefined;
+    const monthEnd = charges.length >= 3 && charges.slice(-3).every(r =>
+      new Date(Date.parse(r.date) + 86400000).getUTCDate() === 1);
+    const preferredDay = monthEnd ? 31 : last ? Number(last.date.slice(8)) : undefined;
     let renewal = iso(fact.renewal) && (!last || fact.renewal > last.date) ? fact.renewal : last && cycleKnown && (!multiple || recurringBundle) ? advance(last.date, cycle, preferredDay) : '';
     const canceled = fact.status === 'canceled';
     if (canceled) renewal = '';
@@ -173,7 +186,9 @@ function reconcileWindow(saved, feed, today, years, refunds) {
       startDate: fact.startDate || charges[0]?.date || '', endDate: fact.endDate || '', plan,
       subscriptionSync: {
         key: group.key, channel: group.channel, status, cycleKnown,
-        cycleBasis: fact.cycle ? '契約情報' : inference.basis, renewalEstimated: !!renewal && renewal !== fact.renewal,
+        cycleBasis: fact.cycle ? '契約情報' : inference.basis, renewalEstimated: !!renewal && (renewal !== fact.renewal || fact.renewalDateEstimated === true),
+        pointsCost: fact.paymentMethod === 'points' ? fact.pointsCost : undefined,
+        variablePrice: fact.cashAmountConfirmed === false && fact.paymentMethod !== 'points' && fact.priceRange || '',
         lastChargedOn: last?.date || '', lastAmount: last ? -last.amount : null,
         canceledOn: fact.canceledOn || '', evidence: group.facts.map(f => f.id), activeOn:group.facts.filter(f=>f.status === 'active').at(-1)?.observedOn || '',
         includeInForecast: status === 'observed' && (!multiple || recurringBundle) && (!iso(fact.endDate) || today <= fact.endDate),
@@ -184,6 +199,37 @@ function reconcileWindow(saved, feed, today, years, refunds) {
     };
     row.subscriptionSync.base = copyFields(row);
     candidates.push(row);
+  }
+  // 推定の照合は契約・明細の確定情報に書き戻さない。
+  const apple = inputRows.filter(r => r.id?.startsWith('mf-card:') && iso(r.date) && r.date <= today
+    && !r.subscriptionLabel && /^apple[. ]com[ /]bill$/i.test(r.description.trim()));
+  const possible = new Map();
+  for (const s of candidates) {
+    const x = s.subscriptionSync;
+    if (s.cycle !== 'monthly' || !x.cycleKnown || !x.renewalEstimated || !s.card || s.endDate
+      || !x.lastChargedOn || x.recurringChargeCount !== 1 || !s.amount || x.status === 'canceled') continue;
+    if (x.channel === 'Apple') {
+      const hits = apple.filter(r => r.account === s.card && r.amount === -s.amount
+        && Math.abs(dayNumber(r.date) - dayNumber(s.renewal)) <= 3);
+      if (hits.length === 1) {
+        const id = hits[0].id;
+        possible.set(id, [...(possible.get(id) || []), {x, bill:hits[0]}]);
+        continue;
+      }
+    }
+    // 当該カードに次の2周期以降の利用がある場合も、解約とは断定しない。
+    if (x.evidence.length || x.status !== 'unconfirmed') continue;
+    const second = advance(s.renewal,'monthly',s.renewalDay);
+    if (dayNumber(today) - dayNumber(second) < 15) continue;
+    const later = inputRows.filter(r => r.id?.startsWith('mf-card:') && r.account === s.card
+      && iso(r.date) && r.date >= s.renewal && r.date <= today && r.amount < 0);
+    if (new Set(later.map(r => r.date.slice(0,7))).size >= 2 && later.some(r => r.date >= second)
+        && !later.some(r => r.amount === -s.amount && /^apple[. ]com[ /]bill$/i.test(r.description.trim())))
+      x.billingGap = true;
+  }
+  for (const hits of possible.values()) if (hits.length === 1) {
+    const [{x,bill}] = hits;
+    x.possibleCharge = {id:bill.id,date:bill.date,amount:-bill.amount,card:bill.account};
   }
   const result = [...saved];
   for (const candidate of candidates) {
@@ -209,6 +255,10 @@ function reconcileWindow(saved, feed, today, years, refunds) {
       merged.subscriptionSync.cycleKnown = true;
       merged.subscriptionSync.cycleBasis = '手入力';
       merged.subscriptionSync.manualCycle = true;
+    }
+    if (merged.subscriptionSync.manualMatch || editable.some(k => merged[k] !== candidate[k])) {
+      delete merged.subscriptionSync.billingGap;
+      delete merged.subscriptionSync.possibleCharge;
     }
     if (old.renewal && merged.renewal === old.renewal && (!base || old.renewal !== base.renewal)) merged.subscriptionSync.renewalEstimated = false;
     result[index] = merged;

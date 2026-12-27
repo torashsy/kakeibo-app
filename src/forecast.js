@@ -40,6 +40,16 @@ export function forecastPeriods({ months, plans, subs = [], entries = [], cards 
       snapshot?.upcomingCardDebits,purchases);
     const raw = fixedOutlook(subs,ym,{today,cards,cutoffDay:cutoff,...evidence});
     const fixed = reconcileFixedCosts(raw,rows,bills,computeSummary(rows).cashOut,purchaseTotals);
+    // 共通の請求名は個別カードへ配賦せず、予算との参考比較にだけ使う。
+    fixed.budgets = fixed.budgets.map(line => {
+      const card = cards.find(c => c.name === line.card);
+      const charges = purchases.filter(p => (p.account === line.card ||
+          (/^SMCC\b/i.test(line.card) && p.account === '三井住友カード'))
+        && cardPaymentDate(p.date,card) === line.paymentDate
+        && /^(ソフトバンクM|ドコモご利用料金|povoご利用料金)/i.test(p.description));
+      return {...line, actual:charges.length ? charges.reduce((sum,p)=>sum-p.amount,0) : null,
+        shared:charges.some(p=>p.account !== line.card)};
+    });
     const review = fixed.review.map(row => ({...row,name:names.get(row.id)}));
     const result = monthForecast(plans,subs,rows,ym,false,debt,cards,cutoff,bills,{...fixed,review,warning});
     return [ym,result];

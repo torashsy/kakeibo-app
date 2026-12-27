@@ -77,11 +77,11 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
                   return (
                     <button key={s.id} className="subscription-row" style={{ ...styles.itemRow, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 12, rowGap: 5, padding: '17px 0', textAlign: 'left' }} onClick={() => setEdit({ ...s, amount: s.amount !== '' ? String(s.amount) : "", category: s.category || "" })}>
                       <span style={{ minWidth: 0, fontSize: 15, fontWeight: 600, color: INK, overflowWrap: 'anywhere' }}>{s.name}</span>
-                      <span style={{ ...styles.detailTotal, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{s.amount === '' ? '—' : yen(s.amount)}</span>
+                      <span style={{ ...styles.detailTotal, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{s.amount !== '' ? yen(s.amount) : synced?.pointsCost ? synced.pointsCost+' pt' : synced?.variablePrice || '—'}</span>
                       <span style={{ color: MUTED, fontSize: 12, overflowWrap: 'anywhere' }}>{s.plan || 'プラン未確認'}{synced ? ` · ${synced.channel}` : ''}</span>
                       <span style={{ color: MUTED, fontSize: 12, textAlign: 'right' }}>{cycleLabel}{synced?.cycleBasis?.includes('請求間隔') ? '（推定）' : ''}{synced?.recurringChargeCount > 1 ? ` · ${synced.recurringChargeCount}件合計` : ''}</span>
                       <span style={{ gridColumn: '1 / -1', color: MUTED, fontSize: 12, display: 'flex', flexWrap: 'wrap', columnGap: 12, rowGap: 4 }}>
-                        <span>{status}</span>
+                        <span>{synced?.billingGap && status === '継続未確認' ? '請求が途絶・見込み対象外' : synced?.possibleCharge && status === '継続未確認' ? 'Apple請求と一致（推定）' : status}</span>
                         {synced?.mailId && <span>解約メール確認 {synced.canceledOn}</span>}
                         {synced?.mailReview && <span>解約メール要確認</span>}
                         {ended || status === '利用期間中' ? s.endDate && <span>{s.endDate}まで</span> : status === '終了見込み' ? <span>前回分の期限目安 {synced.periodEndEstimate}</span> : synced?.status === 'unconfirmed' && (!s.renewal || s.renewal < today) ? <span>{synced.lastChargedOn ? `最終請求 ${synced.lastChargedOn}` : '更新日未確認'}</span> : s.renewal ? <span>{synced?.renewalEstimated ? '次回目安' : '更新'} {s.renewal}</span> : <span>更新日未確認</span>}

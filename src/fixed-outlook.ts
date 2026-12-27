@@ -6,7 +6,7 @@ type Kind = 'confirmed' | 'expected' | 'atRisk';
 type Line = {
   subId: string; name: string; kind: Kind; amount: number; chargeDate: string;
   annual: boolean; paymentDate: string; card: string; paymentPeriod: string; approximatePeriod: boolean;
-  reason: string; sourceId?: string;
+  budgetOnly?: boolean; reason: string; sourceId?: string;
 };
 type Options = {
   today: string; cards?: Card[]; cutoffDay?: number;
@@ -104,7 +104,8 @@ export function fixedOutlook(subs: readonly Sub[], ym: string, options: Options)
     if (isYearly && (!watchOverlap(s) || kind === 'confirmed')) annualHint(s, amount, paymentPeriod);
     if (paymentPeriod !== ym) return;
     if (!due) flag(s, 'カード日程不明・翌月概算');
-    lines.push({subId:s.id, annual:isYearly, paymentDate:due, name:s.name, kind, amount, chargeDate:date, card:card?.name || account,
+    lines.push({subId:s.id,
+      budgetOnly: !s.subscriptionSync && !s.renewal && !s.renewalDay && s.category === '通信' && s.name === '通信費', annual:isYearly, paymentDate:due, name:s.name, kind, amount, chargeDate:date, card:card?.name || account,
       paymentPeriod, approximatePeriod:!due, reason, sourceId});
   };
 
@@ -153,6 +154,10 @@ export function fixedOutlook(subs: readonly Sub[], ym: string, options: Options)
       flag(s, '終了見込み・更新後15日間の明細に請求なし。見通しから除外');
       return;
     }
+    // ポイントでのみ更新する契約と変動料金は円の定額として計上しない。
+    if (s.amount === '' && (Number(x?.pointsCost) > 0 || x?.variablePrice)) return;
+    if (s.cycle === 'yearly' && end && !s.renewal && !s.autoRenew && x?.activeOn) return;
+    if (x?.billingGap && !x.mailReview && !x.manualCycle) return;
     const amount = Number(s.amount);
     if (String(s.amount).trim() === '' || !Number.isSafeInteger(amount) || amount < 0) {
       hold(s, '料金未確定'); return;
@@ -228,6 +233,12 @@ export function fixedOutlook(subs: readonly Sub[], ym: string, options: Options)
         const date = recurringDate({...s, renewal:anchor}, m);
         if ((s.startDate && date < s.startDate) || (end && date > end)
           || (iso(s.trialEndDate) && date <= s.trialEndDate)) continue;
+        const candidate = x?.possibleCharge;
+        if (validBill(candidate) && date === renewal && candidate.amount === part.amount
+          && candidate.card === part.account && !bills.has(candidate.id)) {
+          place(s, 'expected', candidate.amount, candidate.date, part.account, 'Apple明細と金額・時期が一致（推定）', candidate.id);
+          continue;
+        }
         place(s, risk ? 'atRisk' : 'expected', part.amount, date, part.account,
           risk ? '更新目安' : x ? '周期から推定' : '手入力の予定');
       }
@@ -235,7 +246,7 @@ export function fixedOutlook(subs: readonly Sub[], ym: string, options: Options)
     if (overlapsManual && lines.length > before) {
       lines.splice(before);
       hold(s, '同名の手入力と年払いを照合・追加額は保留');
-    } else if (risk && lines.length > before) {
+    } else if (risk && lines.slice(before).some(l => l.kind === 'atRisk')) {
       flag(s, watch ? '前年の明細から年払いを試算。更新の有無を確認' : '自動更新の有無を確認');
     }
   }
@@ -256,7 +267,7 @@ export function reconcileFixedCosts(raw: ReturnType<typeof fixedOutlook>,
   const recorded = new Map<string,number>();
   for (const e of entries) if (e.cat === 'card')
     recorded.set(e.item, (recorded.get(e.item) ?? 0) + Math.abs(e.amount));
-  const blocked: Line[] = [], lines: Line[] = [];
+  const budgets: Line[] = [], blocked: Line[] = [], lines: Line[] = [];
   const byCard = new Map<string,Line[]>();
   for (const line of raw.lines) {
     if (!byCard.has(line.card)) byCard.set(line.card, []);
@@ -270,12 +281,18 @@ export function reconcileFixedCosts(raw: ReturnType<typeof fixedOutlook>,
     const hasCardTotal = !!card && (recorded.has(card) || pending.some(b => b.status === 'confirmed'));
     let confirmed = 0;
     for (const line of group) {
-      if (hasCardTotal && (line.kind !== 'confirmed' || confirmed + line.amount > amount)) {
+      // 日付指定のない通信費は予算枠。確定した同日請求に予算を追加しない。
+      if (line.budgetOnly && pending.some(b => b.status === 'confirmed' && b.date === line.paymentDate)) {
+        budgets.push(line);
+        continue;
+      }
+      const observed = line.kind === 'confirmed' || !!line.sourceId;
+      if (hasCardTotal && (!observed || confirmed + line.amount > amount)) {
         blocked.push(line);
         issues.set(line.subId, ['カードの記録・確定請求を優先。内訳を照合してください']);
         continue;
       }
-      if (line.kind === 'confirmed') confirmed += line.amount;
+      if (observed) confirmed += line.amount;
       lines.push(line);
     }
     if (hasCardTotal) continue;
@@ -299,6 +316,6 @@ export function reconcileFixedCosts(raw: ReturnType<typeof fixedOutlook>,
   const sum = (kind: Kind) => lines.reduce((n,l)=>n+(l.kind === kind ? l.amount : 0),0);
   const confirmed = sum('confirmed'), expected = sum('expected'), atRisk = sum('atRisk');
   return {confirmed, expected, atRisk, total:confirmed+expected+atRisk,
-    remainder, outstanding, lines, blocked, annual:raw.annual, unpriced:raw.unpriced,
+    remainder, outstanding, lines, blocked, budgets, annual:raw.annual, unpriced:raw.unpriced,
     review:[...issues].map(([id,reasons])=>({id,reasons}))};
 }

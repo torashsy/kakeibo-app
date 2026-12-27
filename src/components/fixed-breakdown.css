@@ -35,13 +35,6 @@
 .ledger-app .fixed-detail h4 { font: 600 14px/1.5 var(--font); margin: 0 0 6px; }
 .fixed-detail .fixed-group { padding: 12px 0 6px; border-top: 1px solid var(--line); }
 .fixed-detail .fixed-line { padding: 3px 0; }
-.ledger-app .fixed-detail .fixed-caution {
-  padding: 9px 11px;
-  color: var(--ink);
-  background: var(--accent-soft);
-  border-radius: 10px;
-}
-.ledger-app .fixed-detail .fixed-warning { color: var(--expense); }
 .ledger-app .fixed-detail button {
   color: var(--accent); width: 100%; font: inherit; border: 0; background: transparent;
 }
