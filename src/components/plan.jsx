@@ -6,7 +6,7 @@ import { CashComparison } from "./cash-comparison";
 import React, { useMemo, useState } from "react";
 import { INK, MUTED, ACCENT, GREEN, RED } from '../theme.js';
 import {
-  acctRole, num, yen, cycleYm, ymLabel, addMonth, planMonths, fyStartOf, computeSummary, planValue, evalAmount,
+  cardSpending, acctRole, num, yen, cycleYm, ymLabel, addMonth, planMonths, fyStartOf, computeSummary, planValue, evalAmount,
   plannedIncome, plannedSalaryIncome, plannedOtherIncome, plannedVariable, plannedInvest, plannedSpending, fixedForMonth, variableBuckets,
   plannedDebt, estimateSalaryTakeHome, plannedSalaryBreakdown,
   hasBalRecord, balanceAfterForecast, monthHasInput, isMonthClosed,
@@ -354,7 +354,7 @@ function MonthExplanation({result, entries, past, plans, ym, onOpenRecurring}) {
   for (const e of entries) {
     if (e.cat==="card") {
       const bill = e.autoKind==="card_bill";
-      add(e.item,Math.abs(e.amount),!bill,bill?"請求通知":"記録");
+      add(e.item,cardSpending(e),!bill,bill?"請求通知":"記録");
     } else if (e.cat==="account" && acctRole(e.item)==="out") {
       add(e.note || e.item,Math.abs(e.amount),true,"口座記録");
     }

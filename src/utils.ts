@@ -8,6 +8,7 @@ export interface Entry {
   item: string;
   account?: string;
   amount: number;
+  cardInvestment?: { amount: number; sourceId: string; paid: number };
   src?: string;        // 取込元の指紋(日付|金額|摘要)。同じ明細を二重に取り込まないための目印
   asOf?: string;       // 残高がいつ時点のものか。周期末まで届いているかの確認に使う
   srcBalance?: number; // OCR明細に表示された取引後残高。摘要が揺れても同じ取引を判別する
@@ -101,7 +102,7 @@ export interface SalaryPlan {
 export interface Plan { version?: number; fyStart?: number; lines: Record<string, PlanLineData>; salary?: SalaryPlan; }
 
 export interface Summary {
-  gross: number; deduction: number; cardTotal: number; cashIn: number; cashOut: number; invest: number;
+  cardInvested?: number; gross: number; deduction: number; cardTotal: number; cashIn: number; cashOut: number; invest: number;
   salaryIncome: number; otherIncome: number;
   income: number; expense: number; net: number; balances: Record<string, number>; balTotal: number;
 }
@@ -440,6 +441,14 @@ export function migrateConfig(cfg: any): any {
 
 
 // 1ヶ月分の記録から収支サマリを計算する(サマリ画面・年間の貯蓄率グラフで共用)
+// カードの利用日に計上した積立は、引落月に再び支出・投資へ計上しない。
+export function paidInvestment(e: Entry): number {
+  const p = e.cardInvestment;
+  return e.cat === "card" && p?.sourceId?.startsWith("mf-invest:") && p.paid === Math.abs(e.amount)
+    && Number.isSafeInteger(p.amount) && p.amount > 0 && p.amount <= p.paid ? p.amount : 0;
+}
+export const cardSpending = (e: Entry) => Math.abs(e.amount) - paidInvestment(e);
+
 export function computeSummary(monthEntries: Entry[]): Summary {
   let gross = 0, deduction = 0, cardTotal = 0, cashIn = 0, cashOut = 0, invest = 0; const balances: Record<string, number> = {};
   for (const e of monthEntries) {
@@ -454,10 +463,11 @@ export function computeSummary(monthEntries: Entry[]): Summary {
     }
   }
   const salaryIncome = gross + deduction, otherIncome = cashIn;
-  const income = salaryIncome + otherIncome, expense = cardTotal + cashOut;
+  const cardInvested = monthEntries.reduce((n,e) => n + paidInvestment(e), 0);
+  const income = salaryIncome + otherIncome, expense = cardTotal - cardInvested + cashOut;
   const net = income - expense;
   const balTotal = Object.values(balances).reduce((a, b) => a + b, 0);
-  return { gross, deduction, cardTotal, cashIn, cashOut, invest, salaryIncome, otherIncome, income, expense, net, balances, balTotal };
+  return { ...(cardInvested ? {cardInvested} : {}), gross, deduction, cardTotal, cashIn, cashOut, invest, salaryIncome, otherIncome, income, expense, net, balances, balTotal };
 }
 
 export function migrateCard(raw: any): Card {
@@ -1151,7 +1161,7 @@ export function monthForecast(plan: Plan, subs: Sub[] | null | undefined, entrie
 // 月途中の残高に、すでに記録済みの入出金を重ねない。
 export function balanceAfterForecast(previous: number, rows: Entry[], ym: string,
     cards: Card[] | null | undefined, cutoff: number, forecast: ReturnType<typeof monthForecast>) {
-  if (!hasBalRecord(rows)) return previous + forecast.net;
+  if (!hasBalRecord(rows)) return previous + forecast.net - (computeSummary(rows).cardInvested || 0);
   const balance = balTotalOf(rows) - pendingCardClaims(rows, cards, ym, cutoff);
   const asOf = balanceCoveredThrough(rows, ym, cutoff);
   if (!forecast.fixed || !asOf || asOf >= cycleEndDate(ym, cutoff)) return balance;
@@ -1874,7 +1884,8 @@ export function verifyCycles(entries: Entry[], cutoffDay: number = 0): CycleChec
   return yms.map((ym) => {
     const opening = balTotalAsOf(entries, addMonth(ym, -1));
     const monthEntries = (entries || []).filter((e) => e.ym === ym);
-    const net = computeSummary(monthEntries).net;
+    const summary = computeSummary(monthEntries);
+    const net = summary.net - (summary.cardInvested || 0);
     // その月度に残高の記録が無ければ照合できない(引き継ぎでは増減が0になり意味がない)
     const hasOwnBalance = monthEntries.some((e) => e.cat === "account" && acctRole(e.item) === "bal");
     const closing = hasOwnBalance ? balTotalAsOf(entries, ym) : null;

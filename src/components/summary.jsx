@@ -11,7 +11,7 @@ import { CashComparison } from "./cash-comparison";
 import { classifyCardRows } from "../card-purposes";
 import React, { useMemo, useState } from "react";
 import { ACCENT, LINE, MUTED, RED, GREEN } from '../theme.js';
-import { yen, ymLabel, periodLabel, parseTxnKey, acctRole, plannedSpending, annualOutlook, cardBreakdown, cardClaimStates, upcomingDebits, cycleYm, balanceReachesCycleEnd, cycleEndDate, cycleStartDate, addMonth, computeSummary } from '../utils';
+import { cardSpending, yen, ymLabel, periodLabel, parseTxnKey, acctRole, plannedSpending, annualOutlook, cardBreakdown, cardClaimStates, upcomingDebits, cycleYm, balanceReachesCycleEnd, cycleEndDate, cycleStartDate, addMonth, computeSummary } from '../utils';
 import "./home.css";
 import { PayrollReport } from "./payroll-report";
 import { bankTransactions } from "../bank-feed";
@@ -73,7 +73,7 @@ export function Summary({ today = subscriptionToday(), onOpenRecurring, section,
       </section>
       <details open className="k-group"><summary>内訳・締め残高</summary>
       <MonthlySummaryTable summary={summary} hasBreakdown={hasBreakdown} breakdown={breakdown} claims={claimStates} />
-      <AccountBalances shown={shown} hasBal={hasBal} total={balTotalNow} change={balChange} partialAccounts={partialAccounts} config={config} ym={ym} net={summary.net + summary.invest} />
+      <AccountBalances shown={shown} hasBal={hasBal} total={balTotalNow} change={balChange} partialAccounts={partialAccounts} config={config} ym={ym} net={summary.net + summary.invest - (summary.cardInvested || 0)} />
       </details>
 
       <MonthlyNetChart entries={entries || []} ym={ym} />
@@ -87,7 +87,7 @@ export function Summary({ today = subscriptionToday(), onOpenRecurring, section,
       {showOutlook && <BalanceTimeline cards={cards} onOpenCards={onOpenCards} shown={shown} upcoming={upcoming} slips={paySlips} forecast={forecast} ym={ym} cutoff={config.cycleCutoffDay} />}
 
       {!showOutlook && !hasBal && <p>この月の口座残高は未登録です。</p>}
-      {!showOutlook && <AccountBalances shown={shown} hasBal={hasBal} total={balTotalNow} change={balChange} partialAccounts={partialAccounts} config={config} ym={ym} net={summary.net + summary.invest} />}
+      {!showOutlook && <AccountBalances shown={shown} hasBal={hasBal} total={balTotalNow} change={balChange} partialAccounts={partialAccounts} config={config} ym={ym} net={summary.net + summary.invest - (summary.cardInvested || 0)} />}
       {showOutlook && <DebitSchedule reviews={snapshot?.cardDebitReviews} investments={Object.values(snapshot?.investmentCardRows || {})} cards={cards} debt={debt} subs={subs} purchases={purchases} cutoff={config.cycleCutoffDay} rows={upcoming} following={following} end={cycleEndDate(ym, config.cycleCutoffDay)} missingCount={claimStates.filter((row) => !row.due).length} onOpenCards={onOpenCards} />}
       {showOutlook && <section className="k-group">
         <h3>{periodLabel(ym, config.cycleCutoffDay)}の収支見込み　{yen(forecast.net)}</h3>
@@ -358,6 +358,10 @@ function MonthlySummaryTable({ summary, hasBreakdown, breakdown, claims }) {
         <AlignedSummaryRow label="その他" value={summary.otherIncome} color={GREEN} />
         <AlignedSummaryRow label="カード請求" value={-summary.cardTotal} color={RED}/>
         {hasBreakdown && <CardBreakdownPanel rows={breakdown} claims={claims.filter(row=>row.status==='paid')} embedded />}
+        {!!summary.cardInvested && <>
+          <AlignedSummaryRow label="うちカード積立（収支外）" value={summary.cardInvested} color={MUTED}/>
+          <AlignedSummaryRow label="カード支出" value={-(summary.cardTotal-summary.cardInvested)} color={RED}/>
+        </>}
         <AlignedSummaryRow label="出金" value={-summary.cashOut} color={RED} />
         <AlignedSummaryRow label="投資振替" value={summary.invest} color={ACCENT} last />
       </div>
@@ -504,7 +508,7 @@ function SpendingMeter({ budget, plans, subs, cards, debt, monthEntries, ym, sta
   const bd = useMemo(() => {
     const cardMap = {}; let cashOut = 0;
     for (const e of monthEntries) {
-      if (e.cat === "card") cardMap[e.item] = (cardMap[e.item] || 0) + Math.abs(e.amount);
+      if (e.cat === "card") cardMap[e.item] = (cardMap[e.item] || 0) + cardSpending(e);
       else if (e.cat === "account" && acctRole(e.item) === "out") cashOut += Math.abs(e.amount);
     }
     return { cards: Object.entries(cardMap).sort((a, b) => b[1] - a[1]), cashOut };

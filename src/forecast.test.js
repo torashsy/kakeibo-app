@@ -122,3 +122,14 @@ test('通信費はカード別の請求が未確定でも明細を優先し、�
   expect(run({rows,extra}).fixed.lines.some(r=>r.subId==='budget')).toBe(false);
   expect(run({rows:[],extra}).fixed.expected).toBe(4500);
 });
+
+test('銀行引落の総額とカード積立を分け、実績・見込みの両方で積立を消費から除外',()=>{
+  const entries=[{ym:jan,cat:'card',item:'A',amount:2000,date:'2027-01-12',
+    cardInvestment:{sourceId:'mf-invest:fund',amount:500,paid:2000}}];
+  for (const closedMonths of [[],[jan]]) {
+    const v=run({rows:[],entries,closedMonths,scheduled:[bill('A',2000)],plans:{lines:{}}});
+    expect(v.spending).toBe(1500);
+    expect(v.pendingBills).toHaveLength(0);
+    expect(balanceAfterForecast(4000,entries,jan,cards,0,v)).toBe(2000);
+  }
+});
