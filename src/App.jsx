@@ -14,10 +14,10 @@ import { Recurring } from './components/recurring.jsx';
 import { PlanView } from './components/plan.jsx';
 import { Settings, ThemeEditor } from './components/settings.jsx';
 import { PickCategory, SalaryForm, SalaryEditForm, CardForm, AccountForm } from './components/forms.jsx';
-import { ImportSheet } from './components/import.jsx';
-import { MonthlyClose } from './components/monthly.jsx';
+const ImportSheet = React.lazy(()=>import("./components/import.jsx").then(m=>({default:m.ImportSheet})));
+const MonthlyClose = React.lazy(()=>import("./components/monthly.jsx").then(m=>({default:m.MonthlyClose})));
 import { Icon } from './icons.jsx';
-import { getSyncState, onSyncChange, onFinanceAuthChange, isFinanceSessionCurrent, readFinanceFeed } from './storage.js';
+import { localOwner, pendingCount, getSyncState, onSyncChange, onFinanceAuthChange, isFinanceSessionCurrent, readFinanceFeed } from './storage.js';
 import { mergeFinanceObservations } from './finance';
 import { FinanceFeedPanel } from './components/finance-feed.jsx';
 import { normalizeContracts, unlinkMissingSubscriptions } from './contracts';
@@ -58,7 +58,20 @@ export default function App() {
   const [financeState, setFinanceState] = useState({ mode: "loading", error: "" });
   const [financeSuppressed, setFinanceSuppressed] = useState([]);
   const [financeRefresh, setFinanceRefresh] = useState(0);
-  const [loadedLedgerUserId, setLoadedLedgerUserId] = useState(null);
+  const [loadedLedgerUserId, setLoadedLedgerUserId] = useState(localOwner);
+  const [ledgerRevision, setLedgerRevision] = useState(0);
+  const [offline,setOffline] = useState(!navigator.onLine);
+  const [queued,setQueued] = useState(pendingCount);
+  const [storageError,setStorageError] = useState("");
+  useEffect(()=>{
+    const update=()=>{setOffline(!navigator.onLine); setQueued(pendingCount()); setLoadedLedgerUserId(localOwner());};
+    const off=onSyncChange(update);
+    window.addEventListener("online",update);
+    window.addEventListener("offline",update);
+    const failed=()=>setStorageError("端末の保存に失敗しました");
+    window.addEventListener("kakeibo:save-error",failed);
+    return ()=>{off();window.removeEventListener("online",update);window.removeEventListener("offline",update);window.removeEventListener("kakeibo:save-error",failed);};
+  },[]);
 
   useEffect(() => {
     (async () => {
@@ -90,7 +103,7 @@ export default function App() {
         const loadedConfig = migrateConfig(c && c.value ? { ...DEFAULT_CONFIG, ...JSON.parse(c.value) } : DEFAULT_CONFIG);
         setConfig(loadedConfig);
         // 締め日(サイクル)設定があれば、起動時は「今の周期」を表示する
-        setYm(currentCycleYm(loadedConfig.cycleCutoffDay));
+        if (!ledgerRevision) setYm(currentCycleYm(loadedConfig.cycleCutoffDay));
         const rawCards = cd && cd.value ? JSON.parse(cd.value) : null;
         setCards(Array.isArray(rawCards) && rawCards.length ? rawCards.map(migrateCard) : DEFAULT_CARDS);
         const rawDebt = d && d.value ? JSON.parse(d.value) : null;
@@ -119,13 +132,12 @@ export default function App() {
         setClosedMonths(Array.isArray(rawClosed) ? rawClosed : []);
         const rawSuppressed = fs && fs.value ? JSON.parse(fs.value) : [];
         setFinanceSuppressed(Array.isArray(rawSuppressed) ? rawSuppressed : []);
-        const initialSync = await getSyncState();
-        setLoadedLedgerUserId(initialSync.ledgerUserId || null);
+        setLoadedLedgerUserId(localOwner());
       } catch {
         setEntries(SEED_ENTRIES.map((x) => ({ ...x, id: uid() }))); setCards(DEFAULT_CARDS); setDebt(SEED_DEBT);
       } finally { setLoaded(true); }
     })();
-  }, []);
+  }, [ledgerRevision]);
 
   // iOSショートカットからの取込。共有シート→ショートカットでCSVの中身を
   // "#import=<encodeURIComponent(csv)>" に載せて開くと、取込画面が解析済みで立ち上がる。
@@ -156,7 +168,7 @@ export default function App() {
   // バックグラウンド同期で別端末の更新を取り込んだら、古いReact状態を残さず再読込する。
   // 古い画面のまま編集してクラウドを巻き戻す事故を防ぐ。
   useEffect(() => {
-    const applyRemoteUpdate = () => window.location.reload();
+    const applyRemoteUpdate = () => setLedgerRevision(v=>v+1);
     window.addEventListener("kakeibo:remote-update", applyRemoteUpdate);
     return () => window.removeEventListener("kakeibo:remote-update", applyRemoteUpdate);
   }, []);
@@ -171,13 +183,18 @@ export default function App() {
       const request = ++generation;
       reading = true; lastRead = Date.now();
       try {
-        const next = await readFinanceFeed(previous);
+        const next = await readFinanceFeed(previous, cached=>{
+          if(cancelled || request!==generation) return;
+          previous=cached;
+          setFinanceState({...cached, feed:undefined, error:""});
+          setFinanceFeed(cached.feed);
+        });
         if (cancelled || request !== generation) return;
-        setFinanceState({ mode: next.mode, userId: next.userId, authEpoch: next.authEpoch, error: "" });
+        setFinanceState({ mode: next.mode, userId: next.userId, authEpoch: next.authEpoch, cached:!!next.cached, error: "" });
         previous = next;
         setFinanceFeed(next.feed);
       } catch (error) {
-        if (!cancelled && request === generation) setFinanceState((old) => ({ ...old, error: String(error?.message || error) }));
+        if (!cancelled && request === generation) setFinanceState((old) => ({ ...old, cached:!!previous?.feed, error: String(error?.message || error) }));
       } finally { if (request === generation) reading = false; }
     };
     refresh();
@@ -193,11 +210,13 @@ export default function App() {
       generation += 1;
       setTimeout(() => { if (!cancelled) refresh(true); }, 0);
     });
+    const reconnect=()=>refresh(true);
+    window.addEventListener("online",reconnect);
     window.addEventListener("focus", passiveRefresh);
     document.addEventListener("visibilitychange", passiveRefresh);
-    return () => { cancelled = true; generation += 1; clearInterval(timer); off(); offAuth(); window.removeEventListener("focus", passiveRefresh); document.removeEventListener("visibilitychange", passiveRefresh); };
+    return () => { cancelled = true; generation += 1; clearInterval(timer); off(); offAuth(); window.removeEventListener("online",reconnect); window.removeEventListener("focus", passiveRefresh); document.removeEventListener("visibilitychange", passiveRefresh); };
   }, [financeRefresh]);
-  const financeCanApply = financeState.mode === "on" && !financeState.error && loadedLedgerUserId === financeState.userId && isFinanceSessionCurrent(financeState.userId, financeState.authEpoch);
+  const financeCanApply = financeState.mode === "on" && (!financeState.error || financeState.cached) && loadedLedgerUserId === financeState.userId && isFinanceSessionCurrent(financeState.userId, financeState.authEpoch);
   const subscriptionDate = subscriptionToday();
   const subscriptionFeed = financeCanApply ? financeFeed : null;
   const subs = useMemo(() => reconcileSubscriptions(savedSubs, subscriptionFeed, subscriptionDate),
@@ -207,14 +226,14 @@ export default function App() {
   const points = useMemo(() => reconcilePoints(savedPoints, financeCanApply ? financeFeed : null), [savedPoints, financeCanApply, financeFeed]);
   const financeMerge = useMemo(() => mergeFinanceObservations(entries, financeCanApply ? financeFeed : null, config, cards, { closedMonths, suppressed: financeSuppressed }), [entries, financeFeed, financeCanApply, config, cards, closedMonths, financeSuppressed]);
   useEffect(() => {
-    if (!loaded || !financeFeed || !financeCanApply || sheet || !financeMerge.changed) return;
+    if (!loaded || !financeFeed || !financeCanApply || financeState.cached || sheet || !financeMerge.changed) return;
     setEntries((previous) => {
       if (!isFinanceSessionCurrent(financeState.userId, financeState.authEpoch)) return previous;
       const merged = mergeFinanceObservations(previous, financeFeed, config, cards, { closedMonths, suppressed: financeSuppressed });
       if (merged.changed) save("entries", merged.entries);
       return merged.changed ? merged.entries : previous;
     });
-  }, [loaded, financeFeed, financeCanApply, financeState.userId, financeState.authEpoch, financeMerge, config, cards, closedMonths, financeSuppressed, sheet]);
+  }, [loaded, financeFeed, financeCanApply, financeState.userId, financeState.authEpoch, financeState.cached, financeMerge, config, cards, closedMonths, financeSuppressed, sheet]);
   const suppressFinanceEntries = (list) => {
     const keys = list.map((e) => e.autoLogicalKey).filter(Boolean);
     if (!keys.length) return;
@@ -463,9 +482,12 @@ export default function App() {
         {(tab === "today" || tab === "records") && <button className="entry-action" onClick={() => setSheet("pick")}>＋ 記録</button>}
       </header>
 
+      {(storageError || offline || queued>0 || financeState.cached) && <div role="status" style={{padding:"3px 20px",fontSize:12,color:MUTED}}>
+        {storageError || [offline ? "オフライン" : financeState.cached ? "保存済みデータ" : "",queued ? "同期待ち "+queued+"項目" : ""].filter(Boolean).join(" · ")}
+      </div>}
       <main key={tab} className="ledger-main" data-view={tab} {...contentMonthSwipe}>
         {tab === "finance" && <><FinanceFeedPanel expanded ledger={financeCanApply ? { entries, cards, memos, debt, cutoff: config.cycleCutoffDay || 0 } : null} accounts={config.accounts} feed={financeFeed} results={financeMerge.results} state={{ ...financeState, needsSync: financeState.mode === "on" && !financeCanApply }} onRefresh={() => setFinanceRefresh((n) => n + 1)} /></>}
-        {tab === "today" && <Summary today={subscriptionDate} onOpenRecurring={() => { setRecurringView("subs"); drill("recurring"); }} points={points} onSavePoints={commitPoints} pointCollection={financeCanApply ? financeFeed?.pointCollection : null} pointExpiryChecks={financeCanApply ? financeFeed?.pointExpiryChecks : null} section={page.section} onSection={section=>visit("today",section,!homeSections.includes(section))} forecasts={forecasts} paySlips={financeCanApply ? financeFeed?.paySlips : null} annualTaxReports={financeCanApply ? financeFeed?.annualTaxReports : null} snapshot={financeCanApply ? financeFeed?.bankSnapshot : null} scheduledDebits={financeCanApply ? financeFeed?.bankSnapshot?.upcomingCardDebits : null} summary={summary} balancesNow={balancesAsOf(reportEntries, ym)} prevBalTotal={prevBalTotal} plans={plans} subs={subs} config={config} cards={cards} debt={debt} memos={memos} monthEntries={reportMonth} entries={reportEntries} closedMonths={closedMonths} ym={ym} onOpenPlan={() => drill("plan")} onOpenCards={() => drill("cards")} />}
+        {tab === "today" && <Summary walletReceipts={subscriptionFeed?.walletReceipts} today={subscriptionDate} onOpenRecurring={() => { setRecurringView("subs"); drill("recurring"); }} points={points} onSavePoints={commitPoints} pointCollection={financeCanApply ? financeFeed?.pointCollection : null} pointExpiryChecks={financeCanApply ? financeFeed?.pointExpiryChecks : null} section={page.section} onSection={section=>visit("today",section,!homeSections.includes(section))} forecasts={forecasts} paySlips={financeCanApply ? financeFeed?.paySlips : null} annualTaxReports={financeCanApply ? financeFeed?.annualTaxReports : null} snapshot={financeCanApply ? financeFeed?.bankSnapshot : null} scheduledDebits={financeCanApply ? financeFeed?.bankSnapshot?.upcomingCardDebits : null} summary={summary} balancesNow={balancesAsOf(reportEntries, ym)} prevBalTotal={prevBalTotal} plans={plans} subs={subs} config={config} cards={cards} debt={debt} memos={memos} monthEntries={reportMonth} entries={reportEntries} closedMonths={closedMonths} ym={ym} onOpenPlan={() => drill("plan")} onOpenCards={() => drill("cards")} />}
         {tab === "records" && <Detail monthEntries={monthEntries} entries={entries} ym={ym} config={config} cards={recordedCards(cards, entries)} memos={memos} onSaveMemos={commitMemos} onEdit={(e) => { setEditing(e); setSheet(e.cat === "salary" ? "salaryEdit" : e.cat); }} />}
         {tab === "plan" && <PlanView subscriptionFeed={subscriptionFeed} today={subscriptionDate} forecasts={forecasts} plans={plans} onSave={commitPlans} subs={subs} cards={cards} debt={debt} entries={reportEntries} config={config} ym={ym} closedMonths={closedMonths} onToggleClosedMonth={toggleClosedMonth} onClearEntries={clearAllEntries} onOpenRecurring={(view) => { setRecurringView(view); drill("recurring"); }} />}
         {tab === "recurring" && <Recurring subs={subs} onSaveSubs={commitSubs} contracts={contracts} onSaveContracts={commitContracts} onCommitContracts={commitContractBundle} cards={cards} debt={debt} ym={ym} onSaveDebt={commitDebt} installmentReviews={installmentMerge.reviews} installmentCollection={financeCanApply ? financeFeed?.installmentCollection : null} cutoff={config.cycleCutoffDay} initialView={recurringView} />}
@@ -488,8 +510,10 @@ export default function App() {
       {sheet === "salaryEdit" && <SalaryEditForm key={editing ? editing.id : "s"} editing={editing} onClose={() => { setSheet(null); setEditing(null); }} onUpdate={updateEntry} onDelete={removeEntry} />}
       {sheet === "card" && <CardForm key={editing ? editing.id : "new-card"} ym={ym} config={config} cards={cards} entries={entries} editing={editing} onClose={() => { setSheet(null); setEditing(null); }} onAdd={addEntry} onUpdate={updateEntry} onDelete={removeEntry} />}
       {sheet === "account" && <AccountForm key={editing ? editing.id : "new-account"} ym={ym} config={config} entries={entries} editing={editing} onClose={() => { setSheet(null); setEditing(null); }} onAdd={addEntry} onUpdate={updateEntry} onDelete={removeEntry} />}
+      <React.Suspense fallback={null}>
       {sheet === "import" && <ImportSheet cards={cards} config={config} ym={ym} entries={entries} initialText={importText} initialMode={importMode} onAddEntries={addEntries} onSaveImportRules={commitImportRules} onSaveConfig={commitConfig} onClose={() => { setSheet(null); setImportText(""); setImportMode(""); }} />}
       {sheet === "close" && <MonthlyClose key={ym} ym={ym} config={config} cards={recordedCards(cards, monthEntries)} entries={entries} onSave={saveMonthlyClose} onClose={() => setSheet(null)} />}
+      </React.Suspense>
     </div>
   );
 }

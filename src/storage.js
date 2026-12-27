@@ -1,3 +1,4 @@
+import { readSnapshot, writeSnapshot, clearSnapshots, mergeLedger } from "./offline";
 // window.storage 互換の保存層。
 // 基本は localStorage。設定画面で Supabase(URL/anon key)を設定しログインすると、
 // キー単位の last-write-wins でクラウドと双方向同期する(オフライン時はローカルのみ→後で追送)。
@@ -28,11 +29,17 @@ const listeners = new Set();
 const financeAuthListeners = new Set();
 let sessionUserId = null;
 let sessionEpoch = 0;
-let ledgerUserId = null;
+let ledgerUserId = readJSON(OWNER_KEY, null);
+export const localOwner = () => ledgerUserId;
+const BASE = "kakeibo-sync:base:";
+const disconnected = () => typeof navigator !== "undefined" && navigator.onLine === false;
+export const pendingCount = () => pending().length;
+
 let activity = { status: "idle", lastSyncAt: null, error: "" };
 
 function setSessionIdentity(userId) {
   if (sessionUserId === userId) return;
+  if (sessionUserId && sessionUserId !== userId) void clearSnapshots();
   const firstIdentity = sessionEpoch === 0;
   sessionUserId = userId; sessionEpoch += 1;
   financeAuthListeners.forEach((fn) => { try { fn(userId, firstIdentity); } catch {} });
@@ -78,7 +85,7 @@ export async function getSyncState() {
 
 // 金融機関から確認した情報はkvと分離し、端末からは読取のみ。
 // 古い端末やオフラインの再送でサーバー側の観測結果を巻き戻さない。
-export async function readFinanceFeed(previous) {
+export async function readFinanceFeed(previous, onLocal) {
   const c = await getClient();
   if (!c) return { mode: "off", feed: null };
   const { data: sessionData, error: sessionError } = await c.auth.getSession();
@@ -87,10 +94,18 @@ export async function readFinanceFeed(previous) {
   setSessionIdentity(userId || null);
   if (!userId) return { mode: "signedOut", feed: null };
   const authEpoch = sessionEpoch;
+  if (!previous && isFinanceSessionCurrent(userId, authEpoch)) {
+    const cached = await readSnapshot(userId);
+    if(cached?.feed && cached.userId===userId && isFinanceSessionCurrent(userId,authEpoch)) {
+      previous = { ...cached, mode:"on", authEpoch, cached:true };
+      onLocal?.(previous);
+    }
+  }
+  if (disconnected()) return previous && isFinanceSessionCurrent(userId,authEpoch) ? {...previous,cached:true} : {mode:"offline",feed:null};
   if (previous?.updatedAt && previous.userId === userId && previous.authEpoch === authEpoch) {
     const stamp = await c.from("finance_feed").select("updated_at").eq("user_id", userId).maybeSingle();
     if (stamp.error) throw stamp.error;
-    if (stamp.data?.updated_at === previous.updatedAt && isFinanceSessionCurrent(userId, authEpoch)) return previous;
+    if (stamp.data?.updated_at === previous.updatedAt && isFinanceSessionCurrent(userId, authEpoch)) return previous.cached ? {...previous,cached:false} : previous;
   }
   const { data, error } = await c.from("finance_feed")
     .select("payload,updated_at").eq("user_id", userId).maybeSingle();
@@ -99,7 +114,9 @@ export async function readFinanceFeed(previous) {
   if (latestError) throw latestError;
   setSessionIdentity(latest?.session?.user?.id || null);
   if (sessionUserId !== userId || sessionEpoch !== authEpoch) return { mode: "loading", feed: null };
-  return { mode: "on", userId, authEpoch, feed: data?.payload || null, updatedAt: data?.updated_at || null };
+  const snapshot = { userId, feed:data?.payload || null, updatedAt:data?.updated_at || null };
+  if (sessionUserId===userId && (!ledgerUserId || ledgerUserId===userId)) void writeSnapshot(userId,snapshot);
+  return {mode:"on",authEpoch,...snapshot};
 }
 export const onSyncChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const notify = () => listeners.forEach((fn) => { try { fn(); } catch {} });
@@ -139,6 +156,7 @@ export async function signUpUser(username, pin) {
   return signUp(emailForUser(username), pin);
 }
 export async function signOut() {
+  await clearSnapshots();
   const c = await getClient(); if (c) { try { await c.auth.signOut(); } catch {} }
   notify();
 }
@@ -170,6 +188,7 @@ async function pushKey(c, key, expectedUserId, expectedEpoch) {
 
 // 起動時同期: リモート全件と突き合わせ、新しい方を採用。ローカルにしか無いものは送る。
 async function fullSync() {
+  if (disconnected()) return false;
   const c = await getClient(); if (!c) return false;
   const { data: sess } = await c.auth.getSession();
   if (!sess || !sess.session) return false;
@@ -183,7 +202,7 @@ async function fullSync() {
     // A returning device usually already has every value. Check the small version list first.
     let versionsMatch = false;
     if (owner === userId) {
-      if (Object.keys(meta()).length) {
+      if (!pending().length && Object.keys(meta()).length) {
         const versions = await c.from(TABLE).select("key,updated_at").eq("user_id", userId);
         if (versions.error) throw versions.error;
         const remote = versions.data || [];
@@ -195,6 +214,7 @@ async function fullSync() {
       }
     }
     let rows = [];
+    if (pending().length) versionsMatch=false;
     if (!versionsMatch) {
       const result = await c.from(TABLE).select("key,value,updated_at").eq("user_id", userId);
       if (result.error) throw result.error;
@@ -203,21 +223,59 @@ async function fullSync() {
     const { data: latest } = await c.auth.getSession();
     setSessionIdentity(latest?.session?.user?.id || null);
     if (sessionUserId !== userId || sessionEpoch !== authEpoch) throw new Error("ログイン状態が変わりました。再読み込みしてください。");
+    const queued = new Set(pending());
+    // A write arrived between the version check and the final session check.
+    if (versionsMatch && queued.size) return false;
+    const mergedKeys = [];
+    const remoteByKey = new Map(rows.map(row=>[row.key,row]));
+    for (const key of queued) {
+      const base=readJSON(BASE+key,null), remote=remoteByKey.get(key);
+      if (!remote || remote.value===localStorage.getItem(PREFIX+key)) continue;
+      if(!base) {
+        if(Date.parse(remote.updated_at)>Date.parse(meta()[key]||"1970-01-01")) throw Error("未送信の変更を保護しています");
+        continue;
+      }
+      if (remote.value===base.value) continue;
+      if (key!=="entries" && key!=="walletRows") throw Error("別の端末で更新されたため送信保留: "+key);
+      const merged=mergeLedger(base.value,localStorage.getItem(PREFIX+key),remote.value);
+      localStorage.setItem(PREFIX+key,merged);
+      setMetaKey(key,new Date().toISOString());
+      mergedKeys.push(key);
+    }
     const { toLocal, toPush } = versionsMatch ? { toLocal: [], toPush: [] } : decideSync(meta(), localValues(), rows);
     writeJSON(OWNER_KEY, userId);
     for (const { key, value, ts } of toLocal) {
+      if (queued.has(key)) continue;
       if (value == null) localStorage.removeItem(PREFIX + key); else localStorage.setItem(PREFIX + key, value);
       setMetaKey(key, ts);
     }
-    const pushes = [...new Set([...toPush, ...pending()])];
-    for (const key of pushes) { await pushKey(c, key, userId, authEpoch); }
-    clearPending(pushes);
+    if (hasReadLedger && (toLocal.length || mergedKeys.length)) {
+      window.dispatchEvent(new CustomEvent("kakeibo:remote-update",{detail:{keys:[...mergedKeys,...toLocal.map(row=>row.key)]}}));
+    }
+    const pushes = [...new Set([...toPush, ...queued])];
+    const sentValues = new Map(pushes.map(k=>[k,localStorage.getItem(PREFIX+k)]));
+    const sentVersions = meta();
+    for (const key of pushes) {
+      const sent=sentValues.get(key);
+      const remote=remoteByKey.get(key);
+      if(queued.has(key) && remote) {
+        if(sessionUserId!==userId || sessionEpoch!==authEpoch) throw Error("認証が変更されました");
+        const {data,error}=await c.from(TABLE).update({value:sent,updated_at:sentVersions[key]})
+          .eq("user_id",userId).eq("key",key).eq("updated_at",remote.updated_at).select("key");
+        if(error || data?.length!==1) throw error || Error("同期中に更新がありました。再照合します");
+      } else if(queued.has(key) && !versionsMatch) {
+        if(sessionUserId!==userId || sessionEpoch!==authEpoch) throw Error("認証が変更されました");
+        const {error}=await c.from(TABLE).insert({user_id:userId,key,value:sent,updated_at:sentVersions[key]});
+        if(error) throw error;
+      } else if (!versionsMatch) await pushKey(c,key,userId,authEpoch);
+      if(sent===localStorage.getItem(PREFIX+key)) {
+        clearPending([key]);
+        localStorage.removeItem(BASE+key);
+      } else writeJSON(BASE+key,{value:sent});
+    }
     if (sessionUserId !== userId || sessionEpoch !== authEpoch) throw new Error("ログイン状態が変わりました。再読み込みしてください。");
     ledgerUserId = userId;
     setActivity({ status: "synced", lastSyncAt: new Date().toISOString(), error: "" });
-    if (hasReadLedger && toLocal.length > 0 && typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("kakeibo:remote-update", { detail: { keys: toLocal.map((x) => x.key) } }));
-    }
     return toLocal.length > 0;
   } catch (error) {
     setActivity({ status: "error", error: error && error.message ? error.message : String(error) });
@@ -245,25 +303,32 @@ if (typeof window !== "undefined") {
 
 window.storage = {
   async get(key) {
-    await ensureInit();
+    if (readJSON(OWNER_KEY,null) || localStorage.getItem(PREFIX+"entries") !== null || disconnected()) void ensureInit();
+    else await ensureInit();
     hasReadLedger = true;
     try { return wrap(localStorage.getItem(PREFIX + key)); } catch { return null; }
   },
   async set(key, value) {
     try {
+      const sync=!!getSyncConfig();
+      if(sync && !pending().includes(key)) localStorage.setItem(BASE+key,JSON.stringify({value:localStorage.getItem(PREFIX+key)}));
       localStorage.setItem(PREFIX + key, value);
       setMetaKey(key, new Date().toISOString());
-      const expectedUserId = sessionUserId, expectedEpoch = sessionEpoch;
-      getClient().then((c) => {
-        if (!c) return;
-        if (!expectedUserId) { addPending(key); return; }
-        setActivity({ status: "syncing", error: "" });
-        pushKey(c, key, expectedUserId, expectedEpoch)
-          .then(() => setActivity({ status: "synced", lastSyncAt: new Date().toISOString(), error: "" }))
-          .catch((error) => { addPending(key); setActivity({ status: "error", error: error && error.message ? error.message : String(error) }); });
-      });
+      if(sync) {
+        addPending(key);
+        notify();
+        if (!disconnected()) {
+          const retry=()=>runFullSync();
+          if(activeSyncPromise) activeSyncPromise.then(retry);
+          else queueMicrotask(retry);
+        }
+      }
       return { value };
-    } catch { return null; }
+    } catch {
+      window.dispatchEvent(new Event("kakeibo:save-error"));
+      setActivity({status:"error",error:"端末に保存できませんでした。空き容量をご確認ください"});
+      return null;
+    }
   },
   async delete(key) {
     try {

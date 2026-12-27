@@ -36,7 +36,7 @@ function SyncSection() {
       setTimeout(() => location.reload(), 600);
     } catch (e) { setMsg("エラー: " + (e.message || e)); } finally { setBusy(false); }
   };
-  const doSync = async () => { setBusy(true); setMsg(""); try { await syncNow(); setMsg("同期しました"); setTimeout(() => location.reload(), 600); } catch (e) { setMsg("エラー: " + (e.message || e)); } finally { setBusy(false); } };
+  const doSync = async () => { setBusy(true); setMsg(""); try { await syncNow(); const result=await getSyncState(); setMsg(!navigator.onLine ? "オフライン · 端末に保存" : result.status==="synced" ? "同期しました" : result.error || "同期待ち"); } catch (e) { setMsg("エラー: " + (e.message || e)); } finally { setBusy(false); } };
   // 個人用: ユーザー名＋PINで同期(メール不要)。fnにsignInUser/signUpUserを渡す。
   const doUser = async (fn, doneMsg) => {
     if (!username.trim()) { setMsg("ユーザー名を入力してください"); return; }

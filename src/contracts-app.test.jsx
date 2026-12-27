@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./storage.js", () => ({
+  localOwner: () => null, pendingCount: () => 0,
   getSyncState: vi.fn(async () => ({ mode: "off", status: "idle", ledgerUserId: null })),
   onSyncChange: vi.fn(() => () => {}),
   onFinanceAuthChange: vi.fn(() => () => {}),
