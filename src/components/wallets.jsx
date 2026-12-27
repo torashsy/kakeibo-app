@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {parseCsvRows} from '../utils';
-import {walletView,parseWallet} from '../wallets';
+import {walletView,parseWallet,receiptItems,walletGroup} from '../wallets';
 const money=r=>new Intl.NumberFormat('ja-JP',{style:'currency',currency:r.currency}).format(r.amount);
 export function Wallets({purchases,receipts}) {
   const [saved,setSaved]=useState([]),[preview,setPreview]=useState(null),[message,setMessage]=useState('');
@@ -49,12 +49,38 @@ export function Wallets({purchases,receipts}) {
     <div className="wallet-head"><strong>{preview?'新規 '+preview.length+'件':rows.length+'件'}</strong>
       {!preview&&<label>＋ 明細を追加<input disabled={!ready} type="file" accept=".xlsx,.csv" onChange={e=>{open(e.target.files[0]);e.target.value=''}}/></label>}
     </div>
-    <small>{provider==='Revolut'?'チャージと利用 · Excel / CSV':'カード決済と領収書 · CSV'}　収支への追加なし</small>
     {message&&<p role="status">{message}</p>}
     {preview&&<div className="wallet-head"><button onClick={()=>setPreview(null)}>戻る</button><button onClick={save}>保存</button></div>}
-    {(preview||rows).map(r=><div className="wallet-row" key={r.id}>
-      <div>{r.label}<small>{[r.date,r.kind,r.link].filter(Boolean).join(' · ')}</small>{r.receipt && <small>{r.receipt.match==='merchant-date' ? money(r.receipt)+' · 利用先と日付が一致' : '領収書と一致'}</small>}</div>
-      <div>{money(r)}{r.balance!=null&&<small>残高 {money({...r,amount:r.balance})}</small>}</div>
-    </div>)}
+    <WalletDetails rows={preview||rows} provider={provider}/>
   </section>;
+}
+
+export function WalletDetails({rows,provider}){
+  const rev=provider==='Revolut';
+  return (rev?['利用','その他の取引','チャージ']:['決済']).map(group=>{
+    const data=rows.filter(r=>walletGroup(r)===group);
+    if(!data.length&&group!=='利用')return null;
+    return <section key={group}>
+      {rev&&<h3 className="wallet-caption">{group}{data.length?'  ·  '+data.length+'件':''}</h3>}
+      {!data.length&&<small>利用明細は未取得です。Revolutの取引明細（Excel / CSV）にある店名と金額を表示します。</small>}
+      {data.map(r=>{
+        const items=receiptItems(r),multiple=items.length>1;
+        const title=multiple?r.label+'  ·  '+items.length+'点':items[0]?.name||r.product||r.label;
+        const detail=[r.date.replaceAll('-','/'),(items.length||r.product)&&!multiple?r.label:null,r.link,r.kind].filter(Boolean).join(' · ');
+        const line=<div className="wallet-row">
+          <div>{title}<small>{detail}</small></div>
+          <div>{money(r)}
+            {r.receipt&&r.currency!==r.receipt.currency&&<small>{money(r.receipt)}</small>}
+            {r.receipt?.match==='merchant-date'&&<small>金額未照合</small>}
+            {r.fee!=null&&r.fee!==0&&<small>手数料 {money({...r,amount:r.fee})}</small>}
+            {r.balance!=null&&<small>残高 {money({...r,amount:r.balance})}</small>}
+          </div>
+        </div>;
+        return multiple?<details key={r.id} className="wallet-items">
+          <summary>{line}</summary>
+          {items.map((i,n)=><div key={n} className="wallet-row"><div>{i.name}</div><div>{money({...i,currency:r.receipt.currency})}</div></div>)}
+        </details>:<React.Fragment key={r.id}>{line}</React.Fragment>;
+      })}
+    </section>;
+  });
 }

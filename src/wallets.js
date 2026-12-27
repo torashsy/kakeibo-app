@@ -25,6 +25,7 @@ export function parseWallet(rows,provider) {
   const amount=col('amount','金額','net','正味','正味金額','合計','gross','総額');
   const currency=col('currency','通貨','通貨コード'),state=col('state','status','ステータス','状態','取引ステータス');
   const type=col('type','種類','タイプ','取引タイプ','取引の種類');
+  const product=col('itemtitle','itemname','商品名','商品タイトル');
   const balance=col('balance','残高'),fee=col('fee','手数料');
   if([date,label,amount,currency,state,type].includes(-1)) throw Error('日付・状態・種類・利用先・金額・通貨が必要です');
   const data=[], counts=new Map();
@@ -41,6 +42,7 @@ export function parseWallet(rows,provider) {
     const seq=(counts.get(id)||0)+1; counts.set(id,seq);
     const b=number(row[balance]);
     data.push({id:id+seq,date:day,provider,currency:unit,amount:n,label:title,kind,
+      ...(pp&&clean(row[product])?{product:clean(row[product]).slice(0,160)}:{}),
       ...(!pp && clean(row[balance]) && Number.isFinite(b)?{balance:b}:{}),
       ...(clean(row[fee])&&Number.isFinite(number(row[fee]))?{fee:number(row[fee])}:{})});
   }
@@ -60,4 +62,18 @@ export function walletView(purchases, imported, receipts) {
     } else items.push({...link,link:link.account});
   }
   return items.sort((a,b)=>b.date.localeCompare(a.date));
+}
+export function receiptItems(r){
+  const proof=r.receipt;
+  if(!Array.isArray(proof?.items)||!proof.items.length||proof.match!=='merchant-date-amount'||
+    !/^[A-Z]{3}$/.test(proof.currency)||!Number.isFinite(proof.amount)||
+    !proof.items.every(i=>typeof i?.name==='string'&&i.name.trim()&&Number.isFinite(i.amount))) return [];
+  const total=proof.items.reduce((sum,i)=>sum+i.amount,0);
+  return Math.abs(total-proof.amount)<0.00001?proof.items:[];
+}
+export function walletGroup(row){
+  if(row.provider==='PayPal') return '決済';
+  if(/top[ _-]?up|チャージ/i.test(row.kind)||row.label==='チャージ'&&row.link) return 'チャージ';
+  if(/card[ _-]?payment|カード決済|カード支払|カード払い/i.test(row.kind)) return '利用';
+  return 'その他の取引';
 }
