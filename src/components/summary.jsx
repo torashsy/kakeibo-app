@@ -41,6 +41,8 @@ export function Summary({ walletReceipts, today = subscriptionToday(), onOpenRec
   const forecast = forecasts[ym];
   const showOutlook = ym >= cycleYm(today, config.cycleCutoffDay) && !closedMonths.includes(ym);
   const hasBreakdown = breakdown.length > 0;
+  // Keep the bridge consistent with the plan: issuer notices are not settled entries.
+  const postedSpend=summary.expense-monthEntries.reduce((sum,e)=>sum+(e.cat==="card" && e.autoKind==="card_bill"?cardSpending(e):0),0);
   return (
     <div className="home-overview" style={{"--report-enter-x":`${direction * 14}px`}}>
       {homeSections.includes(section) && <nav className="report-sections view-switch" aria-label="家計の表示切替" style={{"--selected-tab":homeSections.indexOf(section)}}>
@@ -52,7 +54,7 @@ export function Summary({ walletReceipts, today = subscriptionToday(), onOpenRec
       <section className="overview-result">
         <CashComparison title={showOutlook ? "収支見込み" : "収支実績"}
           income={showOutlook ? forecast.income : summary.income} expense={showOutlook ? forecast.spending : summary.expense}
-          actualSpend={showOutlook ? summary.expense : undefined} cashOut={showOutlook ? undefined : summary.cashOut} net={showOutlook ? forecast.net : summary.net} incomeDetails={<IncomeLines entries={monthEntries} forecast={showOutlook ? forecast : null} plans={plans} ym={ym}/>}/>
+          actualSpend={showOutlook ? postedSpend : undefined} cashOut={showOutlook ? undefined : summary.cashOut} net={showOutlook ? forecast.net : summary.net} incomeDetails={<IncomeLines entries={monthEntries} forecast={showOutlook ? forecast : null} plans={plans} ym={ym}/>}/>
         {showOutlook && <FixedBreakdown home fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>}
         <details className="actual-disclosure">
           <summary>収支実績</summary>
