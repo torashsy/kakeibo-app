@@ -1,3 +1,4 @@
+import {comparison} from "./comparison-plots";
 import React, { useState, useMemo } from "react";
 import { INK, LINE, MUTED } from '../theme.js';
 import { yen, uid, subMonthly, subYearly, subActiveForMonth, evalAmount } from '../utils';
@@ -24,6 +25,7 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
   const today = subscriptionToday();
   const visibleSubs = subs.filter(s => !s.hidden);
   const activeSubs = useMemo(() => subs.filter((s) => subActiveForMonth(s, ym)), [subs, ym]);
+  const top=activeSubs.filter(s=>subMonthly(s)>0).sort((a,b)=>subMonthly(b)-subMonthly(a)).slice(0,4);
   const monthTotal = useMemo(() => activeSubs.reduce((a, s) => a + subMonthly(s), 0), [activeSubs]);
   const yearTotal = useMemo(() => activeSubs.reduce((a, s) => a + subYearly(s), 0), [activeSubs]);
   // 契約状態ごとに並べ、更新日と解約状態を一覧に出す。
@@ -54,6 +56,10 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
       <div style={{ ...styles.detailCard, padding: "0 14px", marginBottom: 12 }}>
         <div style={styles.subtotalRow}><span>月換算</span><span style={styles.editRowRight}><span style={styles.subtotalNum}>{yen(monthTotal)}</span></span></div>
         <div style={{ ...styles.subtotalRow, borderTop: "none", marginTop: 0 }}><span>年換算</span><span style={styles.editRowRight}><span style={styles.subtotalNum}>{yen(yearTotal)}</span></span></div>
+        {top.length>1&&<section className="top-costs"><h4>月換算 · 上位{top.length}件</h4>
+          {top.map(s=><button type="button" key={s.id} className="compare-row" style={comparison(subMonthly(s),subMonthly(top[0]),"out")} onClick={()=>setEdit({...s,amount:String(s.amount),category:s.category||""})}>
+            <span>{s.name} ›</span><b>{yen(subMonthly(s))}</b></button>)}
+        </section>}
       </div>
       <div style={styles.detailHead}><span>定期費 · 登録{visibleSubs.length}件</span><button style={styles.addBtn} onClick={newSub}>＋ 追加</button></div>
       {visibleSubs.length === 0 ? (

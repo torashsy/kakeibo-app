@@ -1,3 +1,4 @@
+import {AnnualFlow} from "./comparison-plots";
 import { SearchField } from "./search-field";
 import React, { useMemo, useState } from "react";
 import { ACCENT, INK, LINE, MUTED, RED, GREEN } from '../theme.js';
@@ -269,6 +270,7 @@ export function YearTable({ entries, ym, config, cards }) {
   const columns = months.map((mo) => ({ key: mo, label: `${parseInt(mo.split("-")[1], 10)}月` }));
   return (
     <div style={{ marginTop: 4 }}>
+      <AnnualFlow entries={entries} months={months} summary={summaryByMonth} ym={ym}/>
       <SavingsChart entries={entries} months={months} ym={ym} />
       <AnnualMatrix columns={columns} rows={rows} currentKey={ym} />
     </div>

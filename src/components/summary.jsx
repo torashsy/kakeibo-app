@@ -1,3 +1,4 @@
+import {MonthlyPlot,monthSeries,comparison} from "./comparison-plots";
 import {BalanceWaterfall} from "./balance-waterfall";
 import { Wallets } from "./wallets.jsx";
 import { FixedBreakdown } from './fixed-breakdown.jsx';
@@ -105,7 +106,7 @@ export function Summary({ walletReceipts, today = subscriptionToday(), onOpenRec
       {showOutlook && <AnnualOutlookCard forecasts={forecasts} plans={plans} subs={subs} cards={cards} debt={debt} entries={entries} closedMonths={closedMonths} config={config} ym={ym} onOpenPlan={onOpenPlan} />}
       </>}
       </>}
-      {section === "invest" && <InvestmentDetails entries={monthEntries} snapshot={snapshot} ym={ym} cutoff={config.cycleCutoffDay} />}
+      {section === "invest" && <InvestmentDetails history={entries||[]} entries={monthEntries} snapshot={snapshot} ym={ym} cutoff={config.cycleCutoffDay} />}
       {section === "pay" && <PayrollReport key={ym} slips={paySlips} ym={ym} annualTaxReports={annualTaxReports} />}
       </div>
     </div>
@@ -116,6 +117,7 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
   if (ym !== cycleYm(today, cutoff)) return null;
   const accounts = Object.entries(shown);
   if (!accounts.length) return compact ? null : <section className="k-group"><h3>残高の見通し</h3><p>口座残高の取得待ちです。</p></section>;
+  const peak=Math.max(1,...accounts.map(([,row])=>Math.abs(row.amount)));
   const start = accounts.reduce((sum, [, row]) => sum + row.amount, 0);
   const events = upcoming.filter(row => row.kind === "card").map(row => ({
     date: row.date, label: row.label, change: -row.amount
@@ -165,7 +167,7 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
       <details className="home-accounts-disclosure">
       <summary className="all-balances">
       <span>現在の残高 <small>{accounts.length}口座 <i aria-hidden="true">›</i></small></span><b>{yen(start)}</b></summary>
-      <div className="inline-accounts" aria-label="口座別の現在残高">{accounts.map(([name,row])=><div key={name}><span>{name}</span><b>{yen(row.amount)}</b></div>)}</div>
+      <div className="inline-accounts" aria-label="口座別の現在残高">{accounts.map(([name,row])=><div key={name} className="compare-row" style={comparison(row.amount,peak,row.amount<0?"out":"in")}><span>{name}</span><b>{yen(row.amount)}</b></div>)}</div>
       </details>
       {depositsBeforeDebit.map((event,index)=><div className="before-debit" key={event.date+index}>
         <span><time className="date-slot">{shortDate(event.date)}</time>{event.label.startsWith("給与（計画")?"給与入金見込み":event.label}</span><b>＋{yen(event.change)}</b>
@@ -176,7 +178,7 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
   }
   return <section className="k-group home-balance" aria-label="残高の見通し">
     <h3>全口座の残高見通し</h3><div className="home-accounts"><header><span>現在 <small>口座別</small></span><strong>{yen(start)}</strong></header>
-      {accounts.map(([name,row]) => <div style={styles.settingRow} key={name}><span>{name}　<small>{row.asOf || row.ym + "月度"}</small></span><b>{yen(row.amount)}</b></div>)}
+      {accounts.map(([name,row]) => <div className="compare-row" style={{...styles.settingRow,...comparison(row.amount,peak,row.amount<0?"out":"in")}} key={name}><span>{name}　<small>{row.asOf || row.ym + "月度"}</small></span><b>{yen(row.amount)}</b></div>)}
     </div>
     {points.length > 1 ? <>
       <BalanceWaterfall points={points}/>
@@ -306,7 +308,16 @@ const mixColor=i=>{
   const ink=i%2?"var(--pulse-alt)":"var(--pulse-in)";
   return Math.floor(i/2)%2 ? "repeating-linear-gradient(-45deg,"+ink+" 0 2px,transparent 2px 4px)" : ink;
 };
-function InvestmentDetails({ entries, snapshot, ym, cutoff }) {
+function InvestmentDetails({ history, entries, snapshot, ym, cutoff }) {
+  const flows=new Map();
+  function accumulate(month,amount){
+    const pair=flows.get(month)||[0,0];
+    pair[amount>0?1:0]+=Math.abs(amount);
+    flows.set(month,pair);
+  }
+  for(const e of history)if(e.cat==="account"&&acctRole(e.item)==="transfer")accumulate(e.ym,e.amount);
+  for(const e of Object.values(snapshot?.investmentCardRows||{}))accumulate(cycleYm(e.date,cutoff),e.amount);
+  const trend=<MonthlyPlot key={ym} title="投資振替 · 6か月" labels={["投資へ","口座へ"]} tones={["var(--ink)","var(--pulse-in)"]} data={monthSeries(addMonth(ym,-5),6,m=>flows.get(m))} selected={ym}/>;
   const bank = entries.filter(e => e.cat === "account" && acctRole(e.item) === "transfer");
   const cards = Object.values(snapshot?.investmentCardRows || {}).filter(r => cycleYm(r.date, cutoff) === ym);
   const groups = new Map();
@@ -323,11 +334,12 @@ function InvestmentDetails({ entries, snapshot, ym, cutoff }) {
       group.rows.push({id:row.id, date:row.date || txn?.date, method, amount:-row.amount});
     }
   }
-  if (!groups.size) return <p>この月の投資記録はありません。</p>;
+  if (!groups.size) return <section className="statement portfolio"><p>この月の投資記録はありません。</p>{trend}</section>;
   const ranked = [...groups.values()].sort((a,b)=> b.invested-a.invested);
   const total = ranked.reduce((sum,g)=>sum+g.invested,0);
   const returned = ranked.reduce((sum,g)=>sum+g.returned,0);
   return <section className="statement portfolio"><header className="amount-hero"><h3>投資への純振替</h3><strong className="statement-total">{yen(total-returned)}</strong></header>
+    {trend}
     {total>0 && ranked.filter(g=>g.invested).length>1 && <div className="pulse-mix" aria-label="投資先の配分">{ranked.map((g,i)=>g.invested>0&&<i key={g.name} style={{flex:g.invested,background:mixColor(i)}}/>)}</div>}
     <h4 className="list-heading">振替先別</h4>
     {ranked.map((g,i)=><details open style={{"--mix":mixColor(i)}} className="destination" key={g.name}><summary>
@@ -559,6 +571,7 @@ function AnnualOutlookCard({ forecasts, plans, subs, cards, debt, entries, close
 
 function AccountBalances({ shown, hasBal, total, change, partialAccounts, config, ym, net }) {
   if (!hasBal) return null;
+  const peak=Math.max(1,...Object.values(shown).map(row=>Math.abs(row.amount)));
   const diff = change == null ? null : change - net;
   return (
     <div style={{ ...styles.detailCard, padding: "0 14px", marginBottom: 10 }}>
@@ -569,7 +582,7 @@ function AccountBalances({ shown, hasBal, total, change, partialAccounts, config
       <div style={{ paddingBottom: 7 }}>
         {Object.entries(shown).map(([acc, b]) => {
           const partial = !balanceReachesCycleEnd(b, config.cycleCutoffDay);
-          return <div key={acc} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 132px", gap: 8, padding: "8px 0", borderBottom: `1px solid ${LINE}` }}>
+          return <div key={acc} className="compare-row" style={{ ...comparison(b.amount,peak,b.amount<0?"out":"in"),display: "grid", gridTemplateColumns: "minmax(0,1fr) 132px", gap: 8, padding: "8px 0", borderBottom: `1px solid ${LINE}` }}>
             <span style={{ minWidth: 0, fontSize: 13 }}>{acc}{b.ym !== ym && <small style={{ color: MUTED, marginLeft: 5 }}>{ymLabel(b.ym)}から</small>}{partial && <small style={{ color: RED, marginLeft: 5 }}>{b.asOf}時点</small>}</span>
             <span style={{ ...alignedAmount, fontSize: 13 }}>{yen(b.amount)}</span>
           </div>;

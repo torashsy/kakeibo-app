@@ -1,3 +1,4 @@
+import {MonthlyPlot,paySeries} from "./comparison-plots";
 import React, { useState } from "react";
 import { yen } from "../utils";
 import { styles } from "../styles";
@@ -41,6 +42,7 @@ export function PayrollReport({ slips, ym, annualTaxReports={} }) {
     {view==='salary'&&<select aria-label="集計期間" value={period || "annual"} onChange={e=>setChoice(e.target.value)}><option value="annual">年間</option>{[...new Set([...(period ? [period] : []),...months])].sort().reverse().map(m=><option key={m} value={m}>{Number(m.slice(5))}月</option>)}</select>}</div></header>
     <div className="pay-view-switch" role="group" aria-label="給与の表示"><button aria-pressed={view==='salary'} onClick={()=>setView('salary')}>給与</button><button aria-pressed={view==='tax'} onClick={()=>setView('tax')}>年間・年末調整</button></div>
     {view==='tax'?<PayrollTax slips={slips} year={year} report={annualTaxReports?.[year]||{}}/>:<>
+    <MonthlyPlot title="手取りの推移" data={paySeries(rows,year)} selected={period} labels={["給与","賞与"]} tones={["var(--pulse-in)","var(--ink)"]} onSelect={month=>{setChoice(month);setExpanded("")}}/>
     {!active.length ? <p>この期間の給与明細はありません。{all.length>0&&<button className="plain-action" onClick={()=>{setSelectedYear(all[0].date.slice(0,4));setChoice(all[0].date.slice(0,7));}}>最新の明細を見る（{all[0].date}）</button>}</p> : <>
     <div className="statement-line take-home amount-hero"><span>{period ? Number(period.slice(5))+"月支給" : year+"年"}の手取り</span><strong>{yen(total("net"))}</strong></div>
     <figure className="pay-composition" aria-label="額面に占める手取りと控除">

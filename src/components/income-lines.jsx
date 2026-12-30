@@ -1,3 +1,4 @@
+import {comparison} from "./comparison-plots";
 import React from "react";
 import { acctRole, parseTxnKey, plannedSalaryBreakdown, yen } from "../utils";
 
@@ -23,7 +24,8 @@ export function IncomeLines({ entries, forecast, plans, ym }) {
     else add("予定","給与（手取り）",forecast.salaryIncome);
   }
   if (!otherActual) add("予定","その他入金",forecast.otherIncome);
+  const peak=Math.max(1,...Array.from(groups.values()).flatMap(rows=>Array.from(rows.values(),Math.abs)));
   return <div className="income-lines">{groups.size ? [...groups].map(([group,rows])=>
     <section key={group}><h4>{group}</h4>{[...rows].filter(([,value])=>value!==0).sort((a,b)=>b[1]-a[1]).map(([label,value])=>
-      <div key={label}><span>{label}</span><b>{yen(value)}</b></div>)}</section>) : <span>入金なし</span>}</div>;
+      <div key={label} className="compare-row" style={comparison(value,peak,value<0?"out":"in",group==="予定")}><span>{label}</span><b>{yen(value)}</b></div>)}</section>) : <span>入金なし</span>}</div>;
 }

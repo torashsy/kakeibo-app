@@ -1,3 +1,4 @@
+import {comparison} from "./comparison-plots";
 import React, {useMemo, useState} from 'react';
 import {yen} from '../utils';
 import {debitBreakdown} from '../debit-breakdown';
@@ -6,7 +7,7 @@ import './debit-schedule.css';
 const shortDate = date => date ? `${Number(date.slice(5,7))}/${Number(date.slice(8,10))}` : '';
 const money = amount => `${amount < 0 ? '−' : ''}${yen(Math.abs(amount))}`;
 
-function DebitDetails({bill, context}) {
+function DebitDetails({bill, context,peak}) {
   const detail = useMemo(()=>debitBreakdown(bill,context),[bill,context]);
   const [showAll,setShowAll] = useState(false);
   const leading = detail.lines.filter(line=>line.amount>0).slice(0,2);
@@ -20,7 +21,7 @@ function DebitDetails({bill, context}) {
     <summary className="debit-item">
       <span className="debit-card-name">{bill.label} <i className="debit-chevron" aria-hidden="true">›</i><small>{bill.status === 'confirmed'?'確定':bill.source==='issuer'?'カード会社・未確定':bill.source==='installment'?'分割予定から推定':bill.fromFeed?'MF予定額':'見込み'}</small></span>
       <b>{yen(bill.amount)}</b>
-      <span className="debit-preview">{leading.length ? leading.map(line=><span key={line.id}><span>{line.label}</span><span>{money(line.amount)}</span></span>) : <span><span>{detail.debtTotal ? '分割・登録予定' : detail.fixedLines.length ? detail.fixedLines.map(row=>row.label).join('・') : '内訳の取得待ち'}</span></span>}</span>
+      <span className="debit-preview compare-row" style={comparison(bill.amount,peak,"out",bill.status!=="confirmed")}>{leading.length ? leading.map(line=><span key={line.id}><span>{line.label}</span><span>{money(line.amount)}</span></span>) : <span><span>{detail.debtTotal ? '分割・登録予定' : detail.fixedLines.length ? detail.fixedLines.map(row=>row.label).join('・') : '内訳の取得待ち'}</span></span>}</span>
     </summary>
     <div className="debit-detail">
       <div className="debit-detail-title"><h4>内訳</h4><small>{detail.inferred ? '利用日から推定' : '定期費の予定'}</small></div>
@@ -54,11 +55,12 @@ export function DebitSchedule({compact=false,rows,following=[],end,missingCount=
   const context = useMemo(()=>({cards,debt,subs,purchases,investments,reviews,cutoff,bills:[...rows,...following]}),[cards,debt,subs,purchases,investments,reviews,cutoff,rows,following]);
   const visible = later ? following : rows;
   const dates = [...new Set(visible.map(row=>row.date))].sort();
+  const peak=Math.max(1,...visible.map(row=>row.amount));
   const renderDate=date=>{
     const bills=visible.filter(row=>row.date===date);
     return <div className="debit-day" key={date}>
       <div className="debit-date"><time dateTime={date}>{shortDate(date)}</time><b>{yen(bills.reduce((sum,row)=>sum+row.amount,0))}</b></div>
-      {bills.map(row=><DebitDetails key={row.id+'|'+row.date} bill={row} context={context}/>)}
+      {bills.map(row=><DebitDetails key={row.id+'|'+row.date} bill={row} peak={peak} context={context}/>)}
     </div>;
   };
   const remaining=visible.filter(row=>row.date!==dates[0]);
