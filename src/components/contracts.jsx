@@ -1,3 +1,4 @@
+import { povoStatus } from "../povo";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACCENT, INK, LINE, MUTED, RED } from "../theme.js";
 import { styles } from "../styles.js";
@@ -203,6 +204,14 @@ function FeeLinkDialog({ contract, subs, cards, onCommit, onClose }) {
   </Dialog>;
 }
 
+function PovoStatus({ contract }) {
+  const { label, date, detail } = povoStatus(contract, localDate());
+  return <div style={{ marginTop: 6, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
+    <strong style={{color: INK}}>{label}{date && "　" + dateText(date)}</strong>
+    <div style={s.muted}>{detail}</div>
+  </div>;
+}
+
 function ContractDetail({ contract, linkedSub, onClose, onEdit, onLink, onChange, onDelete }) {
   const [showNumber, setShowNumber] = useState(false);
   const points = contract.rewardAmount;
@@ -218,7 +227,7 @@ function ContractDetail({ contract, linkedSub, onClose, onEdit, onLink, onChange
       <Fact label="支払い方法" value={contract.paymentMethod} /><Fact label="還元率" value={contract.cashbackRate == null ? "" : `${(contract.cashbackRate * 100).toLocaleString("ja-JP", { maximumFractionDigits: 2 })}%`} />
     </div>
     <div style={s.section}><h3 style={s.groupTitle}>契約の日付</h3><Fact label="契約開始" value={dateText(contract.startDate)} /><Fact label="終了・解約" value={contract.endDate ? dateText(contract.endDate) : ""} />
-      {contract.kind === "line" ? <Fact label="180日後" value={dateText(milestone.day180)} /> : <><Fact label="13か月後" value={dateText(milestone.month13)} /><Fact label="25か月後" value={dateText(milestone.month25)} /></>}
+      {povoStatus(contract, localDate()) ? <PovoStatus contract={contract}/> : contract.kind === "line" ? <Fact label="180日後" value={dateText(milestone.day180)} /> : <><Fact label="13か月後" value={dateText(milestone.month13)} /><Fact label="25か月後" value={dateText(milestone.month25)} /></>}
       <p style={{ ...s.muted, marginBottom: 0 }}>契約開始からの目安です。解約・返却の条件は契約内容で確認できます。</p>
     </div>
     {(points != null || contract.rewardDate || contract.benefitNote) && <div style={s.section}><h3 style={s.groupTitle}>ポイント・特典</h3><Fact label="付与予定" value={points == null ? "" : `${Number(points).toLocaleString("ja-JP")} pt`} /><Fact label="予定日" value={contract.rewardDate ? dateText(contract.rewardDate) : ""} /><Fact label="状況" value={REWARD_STATUS[contract.rewardStatus] || "要確認"} /><Fact label="特典" value={contract.benefitNote} />{(points != null || contract.rewardDate) && <button type="button" style={styles.backupBtn} onClick={() => onChange({ ...contract, rewardStatus: contract.rewardStatus === "received" ? "pending" : "received" })}>{contract.rewardStatus === "received" ? "付与待ちに戻す" : "ポイントを受取済みにする"}</button>}</div>}
@@ -303,7 +312,9 @@ export function Contracts({ contracts = [], subs = [], cards = [], ym, onCommit,
     for (const contract of contracts.filter((c) => c.status !== "ended")) {
       const days = contractMilestones(contract);
       const add = (key, label, date) => { if (date) items.push({ id: `${contract.id}-${key}`, contract, label, date, days: dateDiff(date), type: key }); };
-      if (contract.kind === "line") add("day180", "契約から180日", days.day180);
+      const pv = povoStatus(contract, localDate());
+      if (pv) add("povo", pv.label + " · " + masked(contract.phone), pv.date);
+      else if (contract.kind === "line") add("day180", "契約から180日", days.day180);
       else { add("month13", "契約から13か月", days.month13); add("month25", "契約から25か月", days.month25); }
       if (contract.rewardStatus !== "received") add("reward", "ポイント付与予定", contract.rewardDate);
     }
@@ -342,7 +353,7 @@ export function Contracts({ contracts = [], subs = [], cards = [], ym, onCommit,
         return <button type="button" key={contract.id} style={s.cardButton} onClick={() => setSelectedId(contract.id)} aria-label={`${displayName(contract)}の詳細`}>
           <div style={{ ...s.row, alignItems: "flex-start" }}><div style={{ minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600, overflowWrap: "anywhere" }}>{displayName(contract)}</div><div style={{ ...s.muted, marginTop: 4 }}>{contract.kind === "line" ? masked(contract.phone) : contract.carrier || "契約先未登録"}{contract.kind === "line" && contract.device ? ` · ${contract.device}` : ""}</div></div><div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ fontSize: 15, fontWeight: 600 }}>{amountText(contract.monthlyAmount)}</div><div style={{ ...s.muted, fontSize: 10.5 }}>{contract.kind === "device" ? "月額（1）" : "基本月額"}</div></div></div>
           <div style={s.meta}><Tag color={statusColor(contract.status)}>{STATUS[contract.status] || "要確認"}</Tag>{contract.purpose && <Tag>{contract.purpose}</Tag>}{fee ? <Tag color={ACCENT}>定期費に連携済み</Tag> : <Tag>定期費は未連携</Tag>}{contract.rewardStatus === "received" && <Tag>ポイント受取済み</Tag>}</div>
-          <div style={{ ...s.muted, marginTop: 9, borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>{contract.kind === "line" ? `${contract.plan || "プラン未登録"}${contract.dataAllowance ? ` / ${contract.dataAllowance}` : ""}` : `25か月後　${dateText(date.month25)}`}{contract.kind === "line" && date.day180 ? <span style={{ display: "block", marginTop: 2 }}>180日後　{dateText(date.day180)}</span> : null}</div>
+          <div style={{ ...s.muted, marginTop: 9, borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>{contract.kind === "line" ? `${contract.plan || "プラン未登録"}${contract.dataAllowance ? ` / ${contract.dataAllowance}` : ""}` : `25か月後　${dateText(date.month25)}`}{povoStatus(contract, localDate()) ? <PovoStatus contract={contract}/> : contract.kind === "line" && date.day180 ? <span style={{ display: "block", marginTop: 2 }}>180日後　{dateText(date.day180)}</span> : null}</div>
         </button>;
       })}
       {!visibleContracts.length && <div style={{ ...styles.detailCard, padding: "24px 16px", textAlign: "center" }}><div style={{ fontSize: 14, fontWeight: 600 }}>{view === "line" ? "回線" : "端末"}の契約をまとめよう</div><p style={{ ...s.muted, margin: "8px 0 14px" }}>Excelのチェックシートを読み込むか、<br />「追加」から登録できます。</p><button type="button" style={{ ...styles.addBtn, padding: "9px 14px" }} disabled={busy} onClick={() => fileInput.current?.click()}>Excelから取り込む</button></div>}
