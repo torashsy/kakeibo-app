@@ -10,7 +10,7 @@ export function mobileBase(contracts) {
   const rakuten = lines.filter(c => c.carrier === "楽天モバイル" && !/株主/.test(c.plan));
   const povo = lines.filter(c => /povo/i.test(c.carrier));
   return {
-    lines: lines.map(c=>({name:c.name || c.carrier, suffix:c.phone?.slice(-4), fee:cost(c),
+    lines: lines.map(c=>({id:c.id,carrier:c.carrier,name:c.name || c.carrier, suffix:c.phone?.slice(-4), fee:cost(c),
       type:c===sb?"sb":c===main?"main":rakuten.includes(c)?"rakuten":povo.includes(c)?"povo":/株主/.test(c.plan)?"benefit":"other",
       end:c.verification?.benefitExpectedEnd?.slice(0,7),start:c.startDate?.slice(0,7), review:c.status==="review"})),
     devices:devices.filter(c=>c.startDate && c.installments).map(c=>({
@@ -28,12 +28,44 @@ export function mobileDefaults(base,start) {
     povo:0, extra:0, renew:false};
 }
 
-export function mobileScenario(base,p) {
+function schedule(base,p) {
   const source=base.lines.find(c=>c.type==="povo" && (!p.source||c.suffix===p.source));
   const buy=source?p.buy:"";
   const old=base.lines.filter(c=>c.type==="rakuten");
   const retire=buy && p.retire && old.length ? (p.retire>buy?p.retire:addMonth(buy,1)):"";
+  return {source,buy,old,retire};
+}
+
+// A fee stops in the first full month after cancellation. MNP only has month precision.
+function lastDayBefore(ym) {
+  const [year,month]=ym.split("-").map(Number);
+  return addMonth(ym,-1)+"-"+new Date(year,month-1,0).getDate();
+}
+
+export function plannedMoves(contracts, saved) {
+  if(!saved?.base?.lines || !saved.params) return [];
+  const {base,params:p}=saved;
+  const {buy,retire,source}=schedule(base,p);
+  const current=mobileBase(contracts).lines;
+  const moves=[];
+  for(const line of base.lines) {
+    const matches=current.filter(c=>(line.id ? line.id===c.id : line.suffix && c.suffix===line.suffix)
+      && (c.type===line.type || (line.type==="main" && c.carrier==="LINEMO"))
+      && (!line.suffix || line.suffix===c.suffix));
+    if(matches.length!==1) continue;
+    const id=matches[0].id;
+    if(line.type==="main" && p.jal) moves.push({id,date:p.jal,target:"JAL ahamo"});
+    if(line.type==="sb" && p.sb) moves.push({id,date:lastDayBefore(p.sb)});
+    if(line===source && buy && p.source) moves.push({id,date:buy,target:"楽天モバイル"});
+    if(line.type==="rakuten" && retire) moves.push({id,date:lastDayBefore(retire),conditional:true});
+  }
+  if(buy&&!p.source&&current.some(c=>c.type==="povo")) moves.push({date:buy,target:"楽天モバイル",unassigned:true});
+  return moves.map(m=>({...m,type:m.target?"mnp":"cancel",text:m.target?"MNP → "+m.target:m.conditional?"解約 · 新回線開通後":"解約"}));
+}
+
+export function mobileScenario(base,p) {
   const active=(ym,date)=>!!date && ym>=date;
+  const {source,buy,old,retire}=schedule(base,p);
   const months=Array.from({length:36},(_,i)=>addMonth(p.start,i));
   let cumulative=0, normal=0;
   return months.map(ym=>{

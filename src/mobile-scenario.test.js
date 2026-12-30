@@ -38,3 +38,15 @@ test("180 days remains visible independent of the chart window",()=>{
  expect(timelineRow({...c,startDate:undefined},today).age.key).toBe("unknown");
  expect(timelineRow(ipad,today).age).toBeNull();
 });
+
+import {plannedMoves} from "./mobile-scenario";
+test("termination follows activation and unassigned MNP stays separate",()=>{
+  const c=["povo","povo","楽天モバイル","ソフトバンク"].map((carrier,i)=>({id:String(i),carrier,phone:"100"+i,kind:"line",plan:"データ通信専用3GB"}));
+  const base=mobileBase(c),params=mobileDefaults(base,"2027-01"),s={base,params};
+  expect(plannedMoves(c,s).map(x=>[x.id,x.date])).toEqual([["2","2027-01-31"],["3","2026-12-31"],[undefined,"2027-01"]]);
+  params.source="1001";params.buy="2028-02";
+  expect(plannedMoves(c,s)[0].id).toBe("1");
+  expect(plannedMoves(c,s)[1].date).toBe("2028-02-29");
+  c[1].status="ended";
+  expect(plannedMoves(c,s).some(m=>m.target)).toBe(false);
+});

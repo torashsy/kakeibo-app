@@ -58,3 +58,14 @@
 .lt-detail strong{display:block;font-size:12px;padding:6px}
 .lt-line[aria-expanded=true]{background:var(--control-glass)}
 @media(prefers-reduced-motion:no-preference){.lt-bar{transition:left .2s ease-out,width .2s ease-out}.lt-mark,.lt-now{transition:left .2s ease-out}}
+.lt-plan-tools{display:flex;justify-content:space-between;align-items:center}
+.line-time .lt-plan-tools button{font-size:12px;min-height:44px;color:var(--muted)}
+.lt-plan-tools span{display:inline-block;width:21px;border-top:2px dashed;vertical-align:middle;margin-right:6px}
+.line-time .lt-plan-tools button[aria-pressed=true],.lt-mnp{color:var(--lt-blue)}
+.lt-cancel{color:var(--lt-amber)}
+.line-time .lt-line.lt-planned{grid-template-rows:minmax(69px,auto) auto}
+.lt-proposal{position:absolute;inset:auto 0 7px;height:0;z-index:4}
+.lt-dash{position:absolute;border-top:2px dashed currentColor}
+.lt-proposal b{position:absolute;transform:translate(-50%,-46%);background:var(--paper);font:700 16px/1 system-ui}
+.lt-line .lt-plan-label{grid-column:1/-1;text-align:right;font-size:12px;font-weight:550;padding:4px 0 8px;z-index:3}
+.line-time i.lt-mnp,.line-time i.lt-cancel{width:12px;height:0;background:none;border-radius:0;border-top:2px dashed currentColor}

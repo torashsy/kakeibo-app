@@ -7,7 +7,9 @@ const label = ym => ym.replace("-","/");
 const signed = n => (n>0?"+":"")+yen(n);
 const sum = (rows,k) => rows.reduce((s,r)=>s+r[k],0);
 
-export function MobileScenario({contracts, saved, onSave, start}) {
+export function MobileScenario({contracts, saved, onSave, start, editMoves}) {
+  const options=React.useRef(null);
+  React.useEffect(()=>{if(editMoves)options.current?.scrollIntoView?.({block:"start"})},[editMoves]);
   const [base,changeBase]=useState(()=>saved?.base || mobileBase(contracts));
   const [p,set]=useState(()=>saved?.params || mobileDefaults(base,start));
   const [index,pick]=useState(0);
@@ -56,7 +58,7 @@ export function MobileScenario({contracts, saved, onSave, start}) {
     {group("一時費用",current.fees,current.once)}
     <h3>変更予定 · 仮定</h3>
     {rows.map((r,i)=>r.events.length>0&&<button className="ms-event" key={r.ym} onClick={e=>{pick(i);e.currentTarget.closest("section").querySelector(".ms-month").scrollIntoView({block:"center"})}}><span>{label(r.ym)}</span><span>{r.events.join(" / ")}</span>›</button>)}
-    <details><summary>試算条件を変更</summary>
+    <details ref={options} open={editMoves||undefined} style={{scrollMarginTop:90}}><summary>試算条件を変更</summary>
       <label>開始月<input type="month" value={p.start} onChange={e=>{
         const next=e.target.value;if(!next)return;
         const n=12*(+next.slice(0,4)- +p.start.slice(0,4))+(+next.slice(5)- +p.start.slice(5));
@@ -82,6 +84,6 @@ export function MobileScenario({contracts, saved, onSave, start}) {
     </details>
     <button type="button" onClick={()=>{const latest=mobileBase(contracts);changeBase(latest);set(mobileDefaults(latest,start));mark(true);pick(0)}}>最新の台帳で再試算</button>
     <small>利用月ベースの試算。回線の契約・解約や収支の変更はありません。</small>
-    {onSave&&<button className="ms-save" disabled={!dirty} onClick={()=>{onSave({base,params:p});mark(false)}}>{dirty?"この試算を保存":"保存済み"}</button>}
+    {onSave&&<button className="ms-save" disabled={!dirty} onClick={()=>{onSave({base,params:p});mark(false)}}>{dirty?"保存して時系列に反映":"保存済み"}</button>}
   </section>
 }

@@ -37,3 +37,18 @@ test("calendar splits at day 180 and can swipe through earlier and later periods
     expect(container.querySelector(".lt-detail")).toBeNull();
   } finally {await act(async()=>root.unmount());container.remove()}
 });
+
+test("planned moves overlay the contract without changing the actual line",async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const container=document.body.appendChild(document.createElement("div"));
+  const root=createRoot(container);
+  const contracts=[{id:"a",kind:"line",carrier:"LINEMO",startDate:"2026-01-01",phone:"1234"}];
+  const simulation={base:{lines:[{id:"a",type:"main"}]},params:{jal:"2027-01"}};
+  try{
+    await act(async()=>root.render(<LineTimeline contracts={contracts} today="2026-12-31" simulation={simulation}/>));
+    expect(container.querySelector(".lt-plan-label").textContent).toContain("JAL ahamo");
+    await act(async()=>container.querySelector(".lt-plan-tools button").click());
+    expect(container.querySelector(".lt-proposal")).toBeNull();
+    expect(container.querySelector(".lt-bar")).toBeTruthy();
+  }finally{await act(async()=>root.unmount());container.remove()}
+});
