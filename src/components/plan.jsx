@@ -1,3 +1,4 @@
+import {Payoff} from "./payoff.jsx";
 import { FixedBreakdown } from './fixed-breakdown.jsx';
 import { forecastPeriods } from '../forecast';
 import { subscriptionToday } from '../subscription-sync.js';
@@ -244,6 +245,7 @@ export function PlanView({ subscriptionFeed, today = subscriptionToday(), foreca
           <button key={v} aria-pressed={mode === v} onClick={() => setMode(v)}>{l}</button>
         ))}
       </div>
+      {mode==="forecast" && months.includes(ym) && !pastPeriod && <Payoff entries={entries} debt={debt} cutoff={config?.cycleCutoffDay||0} feed={subscriptionFeed} forecasts={projected} today={today}/>}
       {mode === "forecast" && months.includes(ym) && <MonthExplanation onOpenRecurring={onOpenRecurring} plans={plans} ym={ym} key={ym} result={monthResult} entries={entriesByMonth[ym]} past={pastPeriod} />}
       {mode==="plan" && months.includes(ym) && <section className="month-budget"><h3>{ymLabel(ym)}の予算</h3>
         {[{label:"給与の設定",salary:true,k:"salaryIncome"}, {label:"その他の収入",editable:PLAN_OTHER_INCOME,k:"otherIncome"},
