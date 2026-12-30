@@ -3,6 +3,13 @@ import {addMonth,yen} from "./utils";
 import {povoStatus} from "./povo";
 
 const short = s => String(s||"").slice(-4);
+export function age180(date,today){
+  const days=Math.round((Date.parse(today)-Date.parse(date))/86400000);
+  if(!Number.isFinite(days)) return {key:"unknown",label:"開始日未確認"};
+  if(days<0) return {key:"waiting",label:"180日まであと"+(-days)+"日"};
+  return {key:"passed",label:days===0?"本日180日":"✓ 180日経過 · 契約"+(days+180)+"日"};
+}
+
 export function timelineRow(c,today) {
   const v=c.verification||{}, list=[];
   const device=c.kind==="device";
@@ -35,7 +42,7 @@ export function timelineRow(c,today) {
   add(c.endDate,"end","契約終了");
   list.sort((a,b)=>a.date.localeCompare(b.date));
   const fee=c.monthlyAmount==null?"金額未登録":yen(Number(c.monthlyAmount)+Number(c.optionAmount||0));
-  return {id:c.id,device,title:device?c.name:(c.carrier||c.name)+" "+short(c.phone),
+  return {id:c.id,device,age:device?null:age180(contractMilestones(c).day180,today),title:device?c.name:(c.carrier||c.name)+" "+short(c.phone),
     start,end,higher:returned?null:higher,returned,list,fee,tag:returned?"返却精算 要確認":pv&&!pv.date?"期限要確認":c.status==="review"?"要確認":""};
 }
 export function timelineData(contracts,today){

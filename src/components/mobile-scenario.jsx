@@ -12,14 +12,15 @@ export function MobileScenario({contracts, saved, onSave, start}) {
   const [p,set]=useState(()=>saved?.params || mobileDefaults(base,start));
   const [index,pick]=useState(0);
   const [dirty,mark]=useState(!saved);
-  const rows=mobileScenario(base,p);
-  const end=rows[35], current=rows[index];
+  const [span,zoom]=useState(12);
+  const all=mobileScenario(base,p), rows=all.slice(0,span), step=360/span;
+  const end=rows[span-1], current=rows[index];
   const peak=Math.max(1,...rows.flatMap(r=>[r.total,r.reference]));
-  const points=rows.map((r,i)=>((i+.5)*10)+","+(125-120*r.reference/peak)).join(" ");
-  const setField=(k,v)=>{set(old=>({...old,[k]:v,...(k==="buy"&&v&&old.retire&&old.retire<=v?{retire:rows.find(r=>r.ym>v)?.ym||""}:{})}));mark(true)};
+  const points=rows.map((r,i)=>((i+.5)*step)+","+(125-120*r.reference/peak)).join(" ");
+  const setField=(k,v)=>{set(old=>({...old,[k]:v,...(k==="buy"&&v&&old.retire&&old.retire<=v?{retire:all.find(r=>r.ym>v)?.ym||""}:{})}));mark(true)};
   const amount=(k,name)=><label>{name}<input type="number" min="0" max="999999" inputMode="numeric" value={p[k]} onChange={e=>setField(k,e.target.value===""?"":Math.min(999999,Math.max(0,Math.round(+e.target.value))))}/></label>;
   const month=(k,name)=><label>{name}<select value={p[k]} onChange={e=>setField(k,e.target.value)}>
-    <option value="">変更なし</option>{rows.filter(r=>k!=="retire"||r.ym>p.buy).map(r=><option key={r.ym} value={r.ym}>{label(r.ym)}</option>)}</select></label>;
+    <option value="">変更なし</option>{all.filter(r=>k!=="retire"||r.ym>p.buy).map(r=><option key={r.ym} value={r.ym}>{label(r.ym)}</option>)}</select></label>;
   const toggle=(k,name)=><label>{name}<input type="checkbox" checked={p[k]} onChange={e=>setField(k,e.target.checked)}/></label>;
   const has=t=>base.lines.some(l=>l.type===t);
   const group=(name,items,total)=>items.length>0&&<div className="ms-group"><h4>{name}<b>{yen(total)}</b></h4>{items.map((x,i)=><div key={i}><span>{x.label}</span><b>{yen(x.fee)}</b></div>)}</div>;
@@ -30,7 +31,8 @@ export function MobileScenario({contracts, saved, onSave, start}) {
   };
   return <section className="mobile-sim">
     <div className="ms-row"><span>{label(p.start)} – {label(end.ym)}</span><button onClick={download}>CSV ↓</button></div>
-    <small>36か月総額 · 端末込み</small>
+    <div className="view-switch" role="group" aria-label="試算期間">{[6,12,36].map(n=><button key={n} aria-pressed={n===span} onClick={()=>{zoom(n);pick(Math.min(index,n-1))}}>{n}か月</button>)}</div>
+    <small>{span}か月総額 · 端末込み</small>
     <div className="ms-total">{yen(end.cumulative)}</div>
     <div className="ms-row"><span>現状維持 {yen(end.normal)}</span><strong>{signed(end.delta)}</strong></div>
     <div className="ms-chart">
@@ -38,15 +40,15 @@ export function MobileScenario({contracts, saved, onSave, start}) {
       <svg viewBox="0 0 360 130" aria-hidden="true" width="100%">
         {[5,65,125].map(y=><path key={y} d={'M0 '+y+' H360'} stroke="var(--line)"/>)}
         {rows.map((r,i)=>{let y=125;return <g key={r.ym} opacity={i===index?1:.72}>
-          {i===index&&<rect x={i*10} width="10" height="130" fill="var(--ink)" opacity=".13"/>}
-          {[r.monthly,r.devices,r.once].map((v,j)=>{const h=120*v/peak;y-=h;return <rect key={j} x={i*10+1} y={y} width="8" height={h} fill={'var(--ms'+j+')'}/>})}
+          {i===index&&<rect x={i*step} width={step} height="130" fill="var(--ink)" opacity=".13"/>}
+          {[r.monthly,r.devices,r.once].map((v,j)=>{const h=120*v/peak;y-=h;return <rect key={j} x={i*step+1} y={y} width={step-2} height={h} fill={'var(--ms'+j+')'}/>})}
         </g>})}
         <polyline points={points} fill="none" stroke="var(--ink)" strokeDasharray="4 3" strokeWidth="1.5"/>
       </svg>
-      <input aria-label="表示月" aria-valuetext={label(current.ym)} type="range" min="0" max="35" value={index} onChange={e=>pick(+e.target.value)}/>
+      <input aria-label="表示月" aria-valuetext={label(current.ym)} type="range" min="0" max={span-1} value={index} onChange={e=>pick(+e.target.value)}/>
     </div>
-    <div className="ms-years">{[0,12,24].map(i=><button key={i} aria-pressed={index>=i&&index<i+12} onClick={()=>pick(i)}>{i/12+1}年目<b>{yen(sum(rows.slice(i,i+12),"total"))}</b></button>)}</div>
-    <div className="ms-month"><button aria-label="前月" disabled={!index} onClick={()=>pick(index-1)}>‹</button><strong>{label(current.ym)} · {current.lines}回線</strong><button aria-label="翌月" disabled={index===35} onClick={()=>pick(index+1)}>›</button></div>
+    {span===36?<div className="ms-years">{[0,12,24].map(i=><button key={i} aria-pressed={index>=i&&index<i+12} onClick={()=>pick(i)}>{i/12+1}年目<b>{yen(sum(rows.slice(i,i+12),"total"))}</b></button>)}</div>:<div className="ms-years">{[0,span/2-1,span-1].map(i=><button key={i} aria-pressed={index===i} onClick={()=>pick(i)}>{label(rows[i].ym)}</button>)}</div>}
+    <div className="ms-month"><button aria-label="前月" disabled={!index} onClick={()=>pick(index-1)}>‹</button><strong>{label(current.ym)} · {current.lines}回線</strong><button aria-label="翌月" disabled={index===span-1} onClick={()=>pick(index+1)}>›</button></div>
     <div className="ms-row"><strong>{yen(current.total)}</strong><span>現状比 {signed(current.total-current.reference)}</span></div>
     {current.events.map(e=><p key={e}>{e}</p>)}
     {group("通信・LYP",current.service,current.monthly)}

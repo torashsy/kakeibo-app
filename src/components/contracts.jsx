@@ -1,9 +1,10 @@
+import { age180 } from "../line-timeline";
 import { LineTimeline } from "./line-timeline";
 import { MobileScenario } from "./mobile-scenario";
 import { addMonth } from "../utils";
 import { povoStatus } from "../povo";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ACCENT, INK, LINE, MUTED, RED } from "../theme.js";
+import { GREEN, ACCENT, INK, LINE, MUTED, RED } from "../theme.js";
 import { styles } from "../styles.js";
 import { evalAmount, subActiveForMonth, subMonthly, uid, yen } from "../utils";
 import { contractMilestones, findExistingContract, isImportableSubscriptionAmount, mergeContractImports, mergeSubscriptionImports, parseContractWorkbook, planSubscriptionImport } from "../contracts";
@@ -371,8 +372,8 @@ export function Contracts({ simulation, onSimulate, contracts = [], subs = [], c
         const date = contractMilestones(contract);
         return <button type="button" key={contract.id} style={s.cardButton} onClick={() => setSelectedId(contract.id)} aria-label={`${displayName(contract)}の詳細`}>
           <div style={{ ...s.row, alignItems: "flex-start" }}><div style={{ minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600, overflowWrap: "anywhere" }}>{displayName(contract)}</div><div style={{ ...s.muted, marginTop: 4 }}>{contract.kind === "line" ? masked(contract.phone) : contract.carrier || "契約先未登録"}{contract.kind === "line" && contract.device ? ` · ${contract.device}` : ""}</div></div><div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ fontSize: 15, fontWeight: 600 }}>{amountText(contract.monthlyAmount)}</div><div style={{ ...s.muted, fontSize: 10.5 }}>{contract.kind === "device" ? "月額（1）" : "基本月額"}</div></div></div>
-          <div style={s.meta}><Tag color={statusColor(contract.status)}>{STATUS[contract.status] || "要確認"}</Tag>{contract.purpose && <Tag>{contract.purpose}</Tag>}{fee ? <Tag color={ACCENT}>定期費に連携済み</Tag> : <Tag>定期費は未連携</Tag>}{contract.rewardStatus === "received" && <Tag>ポイント受取済み</Tag>}</div>
-          <div style={{ ...s.muted, marginTop: 9, borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>{contract.kind === "line" ? `${contract.plan || "プラン未登録"}${contract.dataAllowance ? ` / ${contract.dataAllowance}` : ""}` : `25か月後　${dateText(date.month25)}`}{povoStatus(contract, localDate()) ? <PovoStatus contract={contract}/> : contract.kind === "line" && date.day180 ? <span style={{ display: "block", marginTop: 2 }}>180日後　{dateText(date.day180)}</span> : null}</div>
+          <div style={s.meta}>{contract.kind==="line"&&contract.status!=="ended"&&<Tag color={date.day180<=localDate()?GREEN:ACCENT}>{age180(date.day180,localDate()).label}</Tag>}<Tag color={statusColor(contract.status)}>{STATUS[contract.status] || "要確認"}</Tag>{contract.purpose && <Tag>{contract.purpose}</Tag>}{fee ? <Tag color={ACCENT}>定期費に連携済み</Tag> : <Tag>定期費は未連携</Tag>}{contract.rewardStatus === "received" && <Tag>ポイント受取済み</Tag>}</div>
+          <div style={{ ...s.muted, marginTop: 9, borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>{contract.kind === "line" ? `${contract.plan || "プラン未登録"}${contract.dataAllowance ? ` / ${contract.dataAllowance}` : ""}` : `25か月後　${dateText(date.month25)}`}{povoStatus(contract, localDate()) ? <PovoStatus contract={contract}/> : contract.kind === "line" && date.day180 ? <span style={{ display: "block", marginTop: 2 }}>180日到達日　{dateText(date.day180)}</span> : null}</div>
         </button>;
       })}
       {!visibleContracts.length && <div style={{ ...styles.detailCard, padding: "24px 16px", textAlign: "center" }}><div style={{ fontSize: 14, fontWeight: 600 }}>{view === "line" ? "回線" : "端末"}の契約をまとめよう</div><p style={{ ...s.muted, margin: "8px 0 14px" }}>Excelのチェックシートを読み込むか、<br />「追加」から登録できます。</p><button type="button" style={{ ...styles.addBtn, padding: "9px 14px" }} disabled={busy} onClick={() => fileInput.current?.click()}>Excelから取り込む</button></div>}

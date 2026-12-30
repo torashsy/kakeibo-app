@@ -30,3 +30,11 @@ test("recorded final billing month overrides inferred date",()=>{
  const a=mobileScenario(base,mobileDefaults(base,"2027-01"));
  expect(a[3].devices).toBe(2420);expect(a[4].devices).toBe(0)
 });
+test("180 days remains visible independent of the chart window",()=>{
+ const c=lines[0];
+ expect(timelineRow(c,"2027-05-29").age.label).toBe("180日まであと1日");
+ expect(timelineRow(c,"2027-05-30").age.label).toBe("本日180日");
+ expect(timelineRow(c,"2027-05-31").age.key).toBe("passed");
+ expect(timelineRow({...c,startDate:undefined},today).age.key).toBe("unknown");
+ expect(timelineRow(ipad,today).age).toBeNull();
+});
