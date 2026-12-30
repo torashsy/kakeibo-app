@@ -1,3 +1,6 @@
+import { LineTimeline } from "./line-timeline";
+import { MobileScenario } from "./mobile-scenario";
+import { addMonth } from "../utils";
 import { povoStatus } from "../povo";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACCENT, INK, LINE, MUTED, RED } from "../theme.js";
@@ -300,8 +303,8 @@ function ImportPreview({ parsed, filename, contracts, subs, cards, onCommit, onC
   </Dialog>;
 }
 
-export function Contracts({ contracts = [], subs = [], cards = [], ym, onCommit, onSaveContracts, onSaveSubs }) {
-  const [view, setView] = useState("line");
+export function Contracts({ simulation, onSimulate, contracts = [], subs = [], cards = [], ym, onCommit, onSaveContracts, onSaveSubs }) {
+  const [view, setView] = useState(contracts.some(c=>c.verification||c.povoWatch) ? "timeline" : "line");
   const [showEnded, setShowEnded] = useState(false);
   const [dateFilter, setDateFilter] = useState("future");
   const [selectedId, setSelectedId] = useState(null);
@@ -360,8 +363,8 @@ export function Contracts({ contracts = [], subs = [], cards = [], ym, onCommit,
       <div style={{ ...styles.sumCell, padding: "12px" }}><div style={styles.sumCellLabel}>連携した定期費・月換算</div><div style={{ ...styles.sumCellValue, fontSize: 21 }}>{yen(monthly)}</div><div style={{ ...s.muted, fontSize: 10.5, marginTop: 4 }}>{linkedCount} / {contracts.length}契約を連携</div></div>
       <button type="button" onClick={() => { setView("dates"); setDateFilter("future"); }} style={{ ...styles.sumCell, padding: "12px", textAlign: "left", fontFamily: "inherit", cursor: "pointer", color: INK }}><div style={styles.sumCellLabel}>30日以内の予定</div><div style={{ ...styles.sumCellValue, fontSize: 21 }}>{upcoming.length}<span style={{ fontSize: 12, marginLeft: 3, fontWeight: 400 }}>件</span></div><div style={{ ...s.muted, fontSize: 10.5, marginTop: 4 }}>ポイント・契約の目安</div></button>
     </div>
-    <div style={{ ...styles.viewToggle, display: "flex" }}>{[["line", "回線"], ["device", "端末"], ["dates", "期限"]].map(([key, label]) => <button type="button" key={key} aria-pressed={view === key} style={{ ...styles.viewToggleBtn, flex: 1, ...(view === key ? styles.viewToggleActive : {}) }} onClick={() => setView(key)}>{label}{key !== "dates" ? ` ${contracts.filter((c) => c.kind === key && c.status !== "ended").length}` : ""}</button>)}</div>
-    {view !== "dates" ? <>
+    <div style={{ ...styles.viewToggle, display: "flex" }}>{[["timeline", "時系列"], ["line", "回線"], ["device", "端末"], ["dates", "期限"], ["simulation", "試算"]].map(([key, label]) => <button type="button" key={key} aria-pressed={view === key} style={{ ...styles.viewToggleBtn, padding:"8px 1px", minWidth:0, fontSize:12, flex: 1, ...(view === key ? styles.viewToggleActive : {}) }} onClick={() => setView(key)}>{label}{["line","device"].includes(key) ? ` ${contracts.filter((c) => c.kind === key && c.status !== "ended").length}` : ""}</button>)}</div>
+    {view === "timeline" ? <LineTimeline today={localDate()} contracts={contracts} open={setSelectedId}/> : view === "simulation" ? <MobileScenario contracts={contracts} saved={simulation} onSave={onSimulate} start={addMonth(localDate().slice(0,7),1)} /> : view !== "dates" ? <>
       <div style={{ ...s.row, margin: "2px 2px 10px" }}><label style={{ ...s.check, marginTop: 0, fontSize: 11.5, color: MUTED }}><input type="checkbox" checked={showEnded} onChange={(e) => setShowEnded(e.target.checked)} style={{ ...s.checkInput, width: 14, height: 14 }} />終了した契約も表示</label><button type="button" style={styles.addBtn} onClick={() => setEdit({ kind: view, name: "", status: "review", rewardStatus: "review" })}>＋ 追加</button></div>
       {visibleContracts.map((contract) => {
         const fee = linked(contract);

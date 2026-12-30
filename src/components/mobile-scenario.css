@@ -1,0 +1,35 @@
+.mobile-sim{--ms0:var(--accent);--ms1:#699bb0;--ms2:#d79761;margin:16px 2px 30px;font-variant-numeric:tabular-nums;color:var(--ink);font-size:14px}
+.mobile-sim button,.mobile-sim select,.mobile-sim input{font:inherit;color:inherit;background:none;border:0;min-height:44px}
+.mobile-sim button{cursor:pointer;color:var(--accent)}
+.mobile-sim button:disabled{opacity:.45}
+.mobile-sim small,.mobile-sim p,.ms-row span,.ms-event span:first-child{font-size:12px;color:var(--muted);line-height:1.6}
+.ms-total{font-size:clamp(30px,9vw,42px);line-height:1.35;font-weight:650;letter-spacing:-.03em}
+.ms-row,.ms-group>div,.ms-group h4,.ms-month,.mobile-sim label,.ms-legend{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ms-row,.ms-legend{flex-wrap:wrap}
+.ms-chart{margin-top:24px;position:relative}
+.ms-chart svg{display:block}
+.ms-legend{font-size:11px;margin-bottom:10px;color:var(--muted)}
+.ms-legend span:before{content:"";display:inline-block;width:8px;height:8px;margin-right:4px;background:var(--ms0)}
+.ms-legend span:nth-child(2):before{background:var(--ms1)}
+.ms-legend span:nth-child(3):before{background:var(--ms2)}
+.ms-legend span:last-child:before{width:14px;background:none;border-top:1px dashed var(--ink);height:3px}
+.mobile-sim input[type=range]{position:absolute;inset:25px 0 0;width:100%;height:calc(100% - 25px);margin:0;opacity:.01;cursor:pointer}
+.ms-chart:focus-within{outline:1px solid var(--accent)}
+.ms-years{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.ms-years button{font-size:12px;padding:9px 0;color:var(--muted);border-bottom:1px solid var(--line)}
+.ms-years b{display:block;margin-top:3px;font-size:clamp(12px,3.6vw,15px)}
+.ms-years button[aria-pressed=true]{border-color:var(--ink);color:var(--ink)}
+.ms-month{margin:14px 0 6px}
+.ms-month button{font-size:26px;width:44px}
+.ms-month+.ms-row strong{font-size:24px}
+.ms-group h4,.mobile-sim h3{padding:14px 0 8px;border-top:1px solid var(--line);margin:16px 0 0}
+.ms-group>div{font-size:13px;min-height:30px;color:var(--muted)}
+.ms-group>div b{font-weight:500;color:var(--ink)}
+.mobile-sim .ms-event{display:grid;grid-template-columns:58px 1fr 14px;gap:8px;width:100%;padding:10px 0;text-align:left;align-items:baseline;color:var(--ink)}
+.mobile-sim details{margin:16px 0;border-block:1px solid var(--line)}
+.mobile-sim summary{padding:15px 0;cursor:pointer;font-weight:600}
+.mobile-sim label{font-size:13px;min-height:46px}
+.mobile-sim select,.mobile-sim input[type=number]{width:102px;text-align:right;font-size:16px;min-width:0;color:var(--accent)}
+.mobile-sim select option{background:var(--paper);color:var(--ink)}
+.mobile-sim input[type=checkbox]{accent-color:var(--accent);width:19px}
+.mobile-sim .ms-save{display:block;width:100%;background:var(--control-glass);margin-top:12px;border-radius:12px}
