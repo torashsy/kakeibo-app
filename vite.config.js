@@ -15,7 +15,7 @@ export default defineConfig({
     apply: "build",
     writeBundle({dir}) {
       const out = resolve(dir || "dist");
-      const files = ["index.html","manifest.webmanifest","apple-touch-icon.png","icon-192.png","icon-512.png","yen.svg",
+      const files = ["index.html","manifest.webmanifest","apple-touch-icon.png","icon-192.png","icon-512.png","yen.svg","softbank-chap.mobileconfig","softbank-chap.zip",
         ...readdirSync(resolve(out,"assets")).filter(f=>/\.(js|css|woff2?|png|svg)$/.test(f)).sort().map(f=>"assets/"+f)];
       const hash = createHash("sha256");
       for (const file of [...files,"sw.js"]) hash.update(file).update(readFileSync(resolve(out,file)));

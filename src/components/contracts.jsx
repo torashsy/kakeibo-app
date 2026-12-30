@@ -6,6 +6,21 @@ import { evalAmount, subActiveForMonth, subMonthly, uid, yen } from "../utils";
 import { contractMilestones, findExistingContract, isImportableSubscriptionAmount, mergeContractImports, mergeSubscriptionImports, parseContractWorkbook, planSubscriptionImport } from "../contracts";
 import { readContractWorkbook } from "../contract-workbook";
 
+export function SoftBankProfile({ contract }) {
+  const clean = value => String(value || "").normalize("NFKC").replace(/\s/g, "").toLowerCase();
+  if (contract.kind !== "line" || !["ソフトバンク", "softbank"].includes(clean(contract.carrier))
+    || !clean(contract.plan).includes("データ通信専用3gb")) return null;
+  const link = { display: "inline-flex", alignItems: "center", minHeight: 44, color: ACCENT, fontSize: 14, fontWeight: 600 };
+  return <section style={s.section} aria-label="iPhone用APN">
+    <h3 style={s.groupTitle}>iPhone用APN</h3>
+    <Fact label="sb4gdual" value="CHAP" />
+    <div style={{ ...s.row, flexWrap: "wrap", gap: 8 }}>
+      <a style={link} download="softbank-chap.mobileconfig" href="./softbank-chap.mobileconfig">プロファイルを保存</a>
+      <a style={link} download="softbank-chap.zip" href="./softbank-chap.zip">ZIPで保存</a>
+    </div>
+  </section>;
+}
+
 const STATUS = { review: "要確認", active: "利用中", ended: "終了" };
 const REWARD_STATUS = { review: "要確認", pending: "付与待ち", received: "受取済み" };
 const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -221,6 +236,7 @@ function ContractDetail({ contract, linkedSub, onClose, onEdit, onLink, onChange
     <div style={s.row}><Tag color={statusColor(contract.status)}>{STATUS[contract.status] || "要確認"}</Tag><button type="button" style={s.smallButton} onClick={onEdit}>編集</button></div>
     {number && <div style={{ ...s.row, margin: "12px 0 5px" }}><span style={{ fontSize: 16, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere", minWidth: 0 }}>{showNumber ? number : masked(number)}</span><button type="button" style={{ ...styles.chipGhost, flexShrink: 0 }} onClick={() => setShowNumber((v) => !v)}>{showNumber ? "番号を隠す" : "番号を表示"}</button></div>}
     <Fact label="キャリア" value={contract.carrier} /><Fact label="利用端末・機種" value={contract.device} /><Fact label="用途" value={contract.purpose} /><Fact label="プラン" value={contract.plan} /><Fact label="データ容量" value={contract.dataAllowance} />
+    <SoftBankProfile contract={contract} />
     <div style={s.section}><h3 style={s.groupTitle}>記録している料金</h3>
       <Fact label={contract.kind === "device" ? "月額（1）" : "基本月額"} value={amountText(contract.monthlyAmount)} />
       {contract.kind === "device" ? <><Fact label="月額（2）" value={amountText(contract.monthlyAmountLater)} /><Fact label="契約総額" value={amountText(contract.totalAmount)} /><Fact label="支払い回数" value={contract.installments ? `${contract.installments}回` : ""} /></> : <><Fact label="オプション月額" value={contract.optionAmount == null ? "" : amountText(contract.optionAmount)} /><Fact label="オプション" value={contract.optionNote} /><Fact label="通話料金" value={contract.callRate} /></>}
