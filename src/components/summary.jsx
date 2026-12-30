@@ -1,3 +1,4 @@
+import {BalanceWaterfall} from "./balance-waterfall";
 import { Wallets } from "./wallets.jsx";
 import { FixedBreakdown } from './fixed-breakdown.jsx';
 import { subscriptionToday } from '../subscription-sync.js';
@@ -152,14 +153,15 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
   const lowest = points.reduce((min, point) => point.amount < min.amount ? point : min);
   if (compact) {
     const bills = upcoming.filter(row => row.kind === "card" && row.amount > 0);
-    const nextDate = bills.at(-1)?.date;
-    const afterDebit = points.find(point => point.date === nextDate);
+    const nextDate = bills.map(b=>b.date).sort().at(-1);
+    const afterDebit = points.findLast(point => point.date === nextDate);
     const depositsBeforeDebit = events.filter(event => event.date <= nextDate && event.change > 0);
     return <section className="cash-position">
       {afterDebit && <header className="balance-head">
         <div><time dateTime={nextDate}>{shortDate(nextDate)}</time><h3>引落後の残高見込み</h3></div><strong>{yen(afterDebit.amount)}</strong>
-        <BalanceSteps points={points.slice(0,points.indexOf(afterDebit)+1)}/>
+        <BalanceWaterfall compact points={points.slice(0,points.indexOf(afterDebit)+1)}/>
       </header>}
+      {!afterDebit && points.length>1 && <BalanceWaterfall compact points={points}/>}
       <details className="home-accounts-disclosure">
       <summary className="all-balances">
       <span>現在の残高 <small>{accounts.length}口座 <i aria-hidden="true">›</i></small></span><b>{yen(start)}</b></summary>
@@ -177,6 +179,7 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
       {accounts.map(([name,row]) => <div style={styles.settingRow} key={name}><span>{name}　<small>{row.asOf || row.ym + "月度"}</small></span><b>{yen(row.amount)}</b></div>)}
     </div>
     {points.length > 1 ? <>
+      <BalanceWaterfall points={points}/>
       <table className="balance-events"><thead><tr><th>日付</th><th>入出金予定</th><th>全口座計</th></tr></thead>
         <tbody>{points.slice(1).map(({date,rows,amount}) => <tr key={date}>
           <th scope="row">{shortDate(date)}</th>
@@ -188,24 +191,6 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
     </> : <p>登録予定なし</p>}
     {salaryNote && <small>{salaryNote}</small>}
   </section>;
-}
-function BalanceSteps({points}) {
-  const first = points[0], last = points.at(-1);
-  const dates = points.map(point => Date.parse(point.date));
-  const span = dates.at(-1) - dates[0];
-  if (span <= 0) return null;
-  const amounts = points.map(point => point.amount);
-  const low = Math.min(0,...amounts), high = Math.max(0,...amounts);
-  const x = i => 3 + 294*(dates[i]-dates[0])/span;
-  const y = amount => 44 - 37*(amount-low)/(high-low || 1);
-  const line = points.slice(1).map((point,i)=>`H ${x(i+1)} V ${y(point.amount)}`).join(" ");
-  const floor=amounts.indexOf(Math.min(...amounts));
-  return <div className="balance-plot"><svg className="balance-steps" viewBox="0 0 300 50" preserveAspectRatio="none" role="img" aria-label={shortDate(first.date)+"の"+yen(first.amount)+"から"+shortDate(last.date)+"の"+yen(last.amount)+"までの残高推移"}>
-    <path className="step-zero" d={`M3 ${y(0)} H297`}/>
-    <path className="step-fill" d={`M3 ${y(first.amount)} ${line} V${y(0)} H3 Z`}/>
-    <path className="step-line" d={`M3 ${y(first.amount)} ${line}`}/>
-    {points.map((p,i)=><circle key={p.date+i} cx={x(i)} cy={y(p.amount)} r="2.5"/>)}
-  </svg>{floor>0 && floor<points.length-1 && amounts[floor]<Math.min(first.amount,last.amount) && <div className="pulse-low">{shortDate(points[floor].date)} 最低残高 <b>{yen(amounts[floor])}</b></div>}<div className="balance-dates" aria-hidden="true"><time>{shortDate(first.date)}</time><time>{shortDate(last.date)}</time></div></div>;
 }
 function SubscriptionServices({ rows }) {
   const byService = new Map();

@@ -11,7 +11,6 @@
 .flux-rail:before,.flux-link,.flux-block{position:absolute;display:block;left:0;right:0}
 .flux-rail:before{content:"";top:var(--zero);border-top:1px solid var(--muted);opacity:.72}
 .flux-link{left:77%;right:-23%;border-top:1px dashed var(--muted);z-index:1}
-.flux-block{left:23%;right:23%;color:var(--lit);border-radius:2px;background:linear-gradient(180deg,currentColor,color-mix(in srgb,currentColor 52%,transparent));box-shadow:0 0 13px color-mix(in srgb,currentColor calc(100% * var(--pulse-glow)),transparent),inset 0 0 0 1px currentColor}
 .flux-due .flux-block{background:repeating-linear-gradient(-45deg,currentColor 0 2px,transparent 2px 5px)}
 .flux-col span,.flux-col b{display:block;white-space:nowrap}
 .flux-col span{font-size:12px;color:var(--muted)}
@@ -20,16 +19,13 @@
 .flux-foot button{color:var(--ink);background:none;border:0;padding:0;font:inherit;min-height:44px}
 .flux-foot>span{margin-left:auto}
 .flux-foot b{color:var(--ink)}
-.ledger-app .balance-steps{height:70px;color:var(--pulse-in)}
-.ledger-app .balance-steps .step-line{filter:drop-shadow(0 0 3px color-mix(in srgb,currentColor 40%,transparent));vector-effect:non-scaling-stroke;stroke-width:2}
-.ledger-app .balance-steps .step-zero{stroke-dasharray:2 3}
 .pulse-low{font-size:12px;text-align:center;color:var(--muted)}
 .pulse-low b{color:var(--pulse-due)}
-.ledger-app .purchase-track i:not([data-refund=true]),.ledger-app .debit-track i{background:linear-gradient(90deg,color-mix(in srgb,var(--pulse-out) 50%,transparent),var(--pulse-out));opacity:1}
+.ledger-app .purchase-track i:not([data-refund=true]),.ledger-app .debit-track i{background:var(--pulse-out);opacity:1}
 .ledger-app .purchase-track i[data-refund=true]{background:repeating-linear-gradient(135deg,var(--pulse-net) 0 2px,transparent 2px 4px)}
 .pulse-mix{display:flex;height:12px;gap:2px;margin:16px 0 8px}
 .ledger-app .portfolio .destination .destination-share{background:var(--mix)}
-.ledger-app .pay-composition .pay-band{background:var(--pulse-out);border-radius:2px}
+.ledger-app .pay-composition .pay-band{background:var(--pulse-out);border-radius:0}
 .ledger-app .pay-composition .pay-band i{background:var(--pulse-net)}
 .ledger-app .pay-key span:first-child{color:var(--pulse-net)}
 .ledger-app .pay-key span:last-child{color:var(--pulse-out)}
@@ -43,4 +39,27 @@
 .pulse-deduction:after{content:"";position:absolute;bottom:1px;left:0;width:var(--size);height:3px;background:var(--lit)}
 .ledger-app .driver-scale i{background:var(--pulse-out)}
 .ledger-app .driver-scale[data-due=true] i{background:repeating-linear-gradient(-45deg,var(--pulse-due) 0 2px,transparent 2px 5px)}
-.ledger-app .balance-plot .balance-steps{height:70px}
+/* Flat instrument panels. Hatching denotes estimates, not depth. */
+.flux-alt{--lit:var(--pulse-alt)}
+.flux-flat{--lit:var(--muted)}
+.flux-rail .flux-block{left:23%;right:23%;color:var(--lit);background-color:currentColor}
+.flux-due .flux-rail .flux-block{background-color:transparent;outline:1px solid currentColor;outline-offset:-1px}
+.ledger-app .balance-bridge{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;column-gap:10px;width:100%;margin:12px 0;font:600 13px/1.25 var(--num-font);font-variant-numeric:tabular-nums;box-sizing:border-box}
+.balance-bridge .bridge-row{display:contents}
+.bridge-row>span,.bridge-row>b{align-self:center;white-space:nowrap}
+.bridge-row>span{color:var(--muted);font-size:12px}
+.bridge-row>b{text-align:right;color:var(--lit)}
+.bridge-axis{position:relative;height:32px;background:repeating-linear-gradient(to right,color-mix(in srgb,var(--muted) 16%,transparent) 0 1px,transparent 1px 25%)}
+.bridge-axis i{position:absolute}
+.bridge-zero{top:0;bottom:0;border-left:1px solid var(--muted)}
+.bridge-bar{top:10px;height:12px;min-width:1px;background:var(--lit)}
+.bridge-link{top:22px;height:20px;border-left:1px dashed var(--muted);z-index:1}
+.balance-bridge .pulse-low{grid-column:1/-1;margin-top:8px;text-align:right}
+.ledger-app .report-content>:is(.overview-result,.cash-position,.home-balance,.statement,.purchase-report,.debit-schedule),.ledger-app .month-explain{border-radius:0;box-shadow:none;border-top:1px solid var(--line)}
+.ledger-app :is(.amount-hero,.balance-head,.pay-composition,.pulse-mix,.ms-chart,.lt-board,.flux-grid,.balance-bridge){position:relative}
+.ledger-app :is(.amount-hero,.balance-head)::after{content:"";position:absolute;top:2px;right:0;width:32px;height:9px;background:repeating-linear-gradient(-60deg,var(--pulse-alt) 0 4px,transparent 4px 7px);pointer-events:none}
+.ledger-app .balance-head::after{background:repeating-linear-gradient(-60deg,var(--pulse-net) 0 4px,transparent 4px 7px)}
+.ledger-app :is(.purchase-track,.debit-track,.driver-scale,.destination-share,.transfer-track,.pay-band,.investment-track,.lt-bar,.ms-chart rect){border-radius:0;box-shadow:none;filter:none}
+.ledger-app .flux-grid,.ledger-app .balance-bridge{padding-block:6px;border-block:1px solid var(--line)}
+.ledger-app .flux-grid{padding-bottom:9px}
+@media(max-width:360px){.ledger-app .balance-bridge{column-gap:6px;font-size:12px}}
