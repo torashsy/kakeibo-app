@@ -1,4 +1,4 @@
-.line-time{--lt-blue:#639dc7;--lt-teal:#41ae9b;--lt-amber:#d79852;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink);margin:8px 0 20px}
+.line-time{--lt-blue:var(--pulse-in);--lt-teal:var(--pulse-alt);--lt-amber:var(--pulse-out);font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink);margin:8px 0 20px}
 .line-time button{background:none;color:inherit;font:inherit;border:0;padding:0;min-height:44px;cursor:pointer}
 .lt-tools,.lt-key,.lt-head>div{display:flex;align-items:center;justify-content:space-between}
 .lt-tools button{min-width:44px;padding:0 7px}
@@ -40,7 +40,7 @@
 .lt-track:has(.lt-age) .lt-bar{top:calc(50% + 5px)}
 .lt-track:has(.lt-age) .lt-mark{margin-top:8px}
 
-.lt-board{touch-action:pan-y pinch-zoom;--lt-name:min(35%,126px);--lt-green:#269972;--lt-start:#478dd5}
+.lt-board{touch-action:pan-y pinch-zoom;--lt-name:min(35%,126px);--lt-green:var(--pulse-in);--lt-start:var(--pulse-alt)}
 .lt-body{position:relative;margin-top:20px}
 .lt-axis{position:absolute;inset:0 0 0 var(--lt-name);pointer-events:none;z-index:2}
 .lt-now{position:absolute;inset-block:0;border-left:1px solid color-mix(in srgb,var(--ink) 55%, transparent)}
@@ -53,8 +53,8 @@
 .lt-age.passed{color:var(--lt-green);font-weight:650}
 .lt-age{left:auto;right:0;background:var(--paper);padding-inline:3px;z-index:3}
 .lt-mark{z-index:3}
-.lt-status button:nth-child(2)::before,.lt-status button:nth-child(3)::before{content:"";display:inline-block;width:8px;height:5px;margin-right:4px;background:#269972}
-.lt-status button:nth-child(3)::before{background:#478dd5}
+.lt-status button:nth-child(2)::before,.lt-status button:nth-child(3)::before{content:"";display:inline-block;width:8px;height:5px;margin-right:4px;background:var(--pulse-in)}
+.lt-status button:nth-child(3)::before{background:var(--pulse-alt)}
 .lt-detail strong{display:block;font-size:12px;padding:6px}
 .lt-line[aria-expanded=true]{background:var(--control-glass)}
 @media(prefers-reduced-motion:no-preference){.lt-bar{transition:left .2s ease-out,width .2s ease-out}.lt-mark,.lt-now{transition:left .2s ease-out}}

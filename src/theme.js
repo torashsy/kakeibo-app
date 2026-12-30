@@ -79,12 +79,12 @@ export const themeVars = (t) => {
       };
 
   return {
-    "--pulse-in":dark?"#26EDFA":"#00758C", "--pulse-out":dark?"#FF6038":"#B63311",
-    "--pulse-due":dark?"#FFCD36":"#985300", "--pulse-net":dark?"#B3FF37":"#007950",
-    "--pulse-alt":dark?"#BA8AFF":"#6841BB",
+    "--pulse-in":dark?"#559FFF":"#005BC5", "--pulse-out":dark?"#FF5962":"#C51E30",
+    "--pulse-due":"var(--pulse-out)", "--pulse-net":"var(--pulse-in)",
+    "--pulse-alt":"var(--ink)",
     "--accent": accent, "--accent-soft": p.accentSoft, "--ink": p.ink, "--paper": p.paper,
     "--line": p.line, "--muted": p.muted, "--income": p.income, "--expense": p.expense,
-    "--chart-ink": dark ? accent : silver ? accent : "#007AFF",
+    "--chart-ink": "var(--pulse-in)",
     "--projection-bg": dark ? "#24272C" : mix(accent, "#F6F8F4", 0.9),
     "--hairline": dark ? "#FFFFFF1F" : "#1B243314",
     "--control-bg": dark ? "#2C2C2E" : "#E5E5EA",

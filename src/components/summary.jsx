@@ -302,7 +302,10 @@ export function SpendingPurpose({ compact, purchases, ym, cutoff, initialView })
     </> : <p>この月度のカード利用明細はありません。</p>}
   </section>;
 }
-const mixColor=i=>"var(--pulse-"+["alt","in","net","due","out"][i%5]+")";
+const mixColor=i=>{
+  const ink=i%2?"var(--pulse-alt)":"var(--pulse-in)";
+  return Math.floor(i/2)%2 ? "repeating-linear-gradient(-45deg,"+ink+" 0 2px,transparent 2px 4px)" : ink;
+};
 function InvestmentDetails({ entries, snapshot, ym, cutoff }) {
   const bank = entries.filter(e => e.cat === "account" && acctRole(e.item) === "transfer");
   const cards = Object.values(snapshot?.investmentCardRows || {}).filter(r => cycleYm(r.date, cutoff) === ym);
