@@ -79,6 +79,9 @@ export const themeVars = (t) => {
       };
 
   return {
+    "--pulse-in":dark?"#39E8FF":"#00758C", "--pulse-out":dark?"#FF609B":"#B01354",
+    "--pulse-due":dark?"#FFBF57":"#985300", "--pulse-net":dark?"#44FFB9":"#007950",
+    "--pulse-alt":dark?"#B597FF":"#6841BB", "--pulse-glow":dark?".28":"0",
     "--accent": accent, "--accent-soft": p.accentSoft, "--ink": p.ink, "--paper": p.paper,
     "--line": p.line, "--muted": p.muted, "--income": p.income, "--expense": p.expense,
     "--chart-ink": dark ? accent : silver ? accent : "#007AFF",

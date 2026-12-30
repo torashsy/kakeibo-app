@@ -2,6 +2,7 @@ import { usePageNavigation, pageLabel, homeSections } from "./page-navigation";
 import { useHorizontalSwipe } from "./use-horizontal-swipe";
 import { normalizePoints } from "./deadlines";
 import "./layout.css";
+import "./components/signal-charts.css";
 import React, { useState, useEffect, useMemo } from "react";
 import { MUTED, DEFAULT_THEME, themeVars, migrateTheme } from './theme.js';
 import { forecastPeriods } from "./forecast";

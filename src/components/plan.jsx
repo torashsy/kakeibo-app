@@ -373,12 +373,12 @@ function MonthExplanation({result, entries, past, plans, ym, onOpenRecurring}) {
   const returned=transfers.reduce((sum,e)=>sum+Math.max(0,e.amount),0);
   const investmentIsActual=past || result.investRecorded;
   return <section className="month-explain">
-    <CashComparison title={past?"収支実績":"収支見込み"} income={income} expense={spending} net={result.net} actualIncome={actualIncome} actualSpend={actualSpend} incomeDetails={<IncomeLines entries={entries} plans={plans} ym={ym} forecast={past ? null : result}/>}/>
+    <CashComparison title={past?"収支実績":"収支見込み"} income={income} expense={spending} net={result.net} actualIncome={actualIncome} cashOut={past?result.cashOut:undefined} actualSpend={past?undefined:actualSpend} incomeDetails={<IncomeLines entries={entries} plans={plans} ym={ym} forecast={past ? null : result}/>}/>
     {!past && <FixedBreakdown fixed={result.fixed} onOpenRecurring={onOpenRecurring}/> }
     <div className="major-heading"><h3>{expanded?"支出の内訳":ranked[0]?.date && !ranked[0].recorded?"最大の引落予定":ranked.length?"支出の最大項目":"支出の記録なし"}</h3></div>
     {(expanded?ranked:ranked.slice(0,1)).map((r,i)=><div className="driver" key={r.key}>
       <div><b>{r.label}</b><strong>{yen(r.amount)}</strong></div>
-      <div className="driver-scale"><i style={{width:100*r.amount/(spending||1)+"%",opacity:i===0?1:.55}}/></div>
+      <div className="driver-scale" data-due={!r.recorded}><i style={{width:Math.min(100,100*r.amount/(spending||1))+"%"}}/></div>
       <small>{r.date && <time className="date-slot">{r.date.slice(5).replace("-","/")}</time>}{r.source} · {Math.round(100*r.amount/(spending||1))}%</small>
     </div>)}
     <details open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)} className="calculation"><summary>{expanded?"内訳を閉じる":"支出内訳"}{ranked.length?" · "+ranked.length+"件":""}</summary>

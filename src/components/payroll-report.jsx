@@ -35,6 +35,7 @@ export function PayrollReport({ slips, ym, annualTaxReports={} }) {
     deductions.set(name,(deductions.get(name)||0)+value);
   const delta = total("gross")-total("net")-[...deductions.values()].reduce((a,b)=>a+b,0);
   if (delta) deductions.set("明細差額",delta);
+  const largestDeduction=Math.max(1,...Array.from(deductions.values(),Math.abs));
   return <section className="statement pay-report"><header className="pay-period"><div>
     <select aria-label="支給年" value={year} onChange={e=>{setSelectedYear(e.target.value);setChoice("annual");setExpanded("");}}>{shownYears.map(y=><option key={y}>{y}</option>)}</select>
     {view==='salary'&&<select aria-label="集計期間" value={period || "annual"} onChange={e=>setChoice(e.target.value)}><option value="annual">年間</option>{[...new Set([...(period ? [period] : []),...months])].sort().reverse().map(m=><option key={m} value={m}>{Number(m.slice(5))}月</option>)}</select>}</div></header>
@@ -54,7 +55,7 @@ export function PayrollReport({ slips, ym, annualTaxReports={} }) {
         <div className="statement-line deduction" key={label}><span>{label}</span><b>{yen(value)}</b></div>)}
     </section>
     <section className="deduction-list"><h4>控除</h4>
-    {[...deductions].filter(([,v])=>v).sort((a,b)=>b[1]-a[1]).map(([name,value])=><div className="statement-line deduction" key={name}><span>{name}</span><b>{value>0?"−":"＋"}{yen(Math.abs(value))}</b></div>)}
+    {[...deductions].filter(([,v])=>v).sort((a,b)=>b[1]-a[1]).map(([name,value])=><div className="statement-line deduction pulse-deduction" style={{"--size":100*Math.abs(value)/largestDeduction+"%","--lit":value<0?"var(--pulse-net)":"var(--pulse-out)"}} key={name}><span>{name}</span><b>{value>0?"−":"＋"}{yen(Math.abs(value))}</b></div>)}
 
     </section><section className="pay-breakdown">
     <table className="pay-list"><caption>支給日別（円）</caption>

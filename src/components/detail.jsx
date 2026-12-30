@@ -302,7 +302,7 @@ function SavingsChart({ entries, months, ym }) {
           const x = i * colW + (colW - w) / 2;
           const h = Math.max(2, Math.min(barAreaH / 2, (Math.abs(r.rate) / maxAbs) * (barAreaH / 2)));
           const y = r.rate >= 0 ? midY - h : midY;
-          const color = r.rate >= 0 ? GREEN : RED;
+          const color = r.rate >= 0 ? "var(--pulse-net)" : "var(--pulse-out)";
           return (
             <g key={r.mo}>
               <rect x={x} y={y} width={w} height={h} fill={color} rx={2} opacity={r.mo === ym ? 1 : 0.5} />

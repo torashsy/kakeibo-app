@@ -52,12 +52,12 @@ export function Summary({ walletReceipts, today = subscriptionToday(), onOpenRec
       <section className="overview-result">
         <CashComparison title={showOutlook ? "収支見込み" : "収支実績"}
           income={showOutlook ? forecast.income : summary.income} expense={showOutlook ? forecast.spending : summary.expense}
-          net={showOutlook ? forecast.net : summary.net} incomeDetails={<IncomeLines entries={monthEntries} forecast={showOutlook ? forecast : null} plans={plans} ym={ym}/>}/>
+          actualSpend={showOutlook ? summary.expense : undefined} cashOut={showOutlook ? undefined : summary.cashOut} net={showOutlook ? forecast.net : summary.net} incomeDetails={<IncomeLines entries={monthEntries} forecast={showOutlook ? forecast : null} plans={plans} ym={ym}/>}/>
         {showOutlook && <FixedBreakdown home fixed={forecast.fixed} onOpenRecurring={onOpenRecurring}/>}
         <details className="actual-disclosure">
           <summary>収支実績</summary>
           <div className="actual-detail">
-            {showOutlook && <CashComparison title="収支実績" income={summary.income} expense={summary.expense} net={summary.net} incomeDetails={<IncomeLines entries={monthEntries}/>}/>}
+            {showOutlook && <CashComparison title="収支実績" cashOut={summary.cashOut} income={summary.income} expense={summary.expense} net={summary.net} incomeDetails={<IncomeLines entries={monthEntries}/>}/>}
             <MonthlySummaryTable summary={summary} hasBreakdown={hasBreakdown} breakdown={breakdown} claims={claimStates}/>
           </div>
         </details>
@@ -70,7 +70,7 @@ export function Summary({ walletReceipts, today = subscriptionToday(), onOpenRec
       {section === "spend" && <SpendingPurpose purchases={purchases} ym={ym} cutoff={config.cycleCutoffDay} />}
       {section === "flow" && <>
       <section className="home-flow" aria-label="選択月の収入と支出">
-        <CashComparison title="収支実績" income={summary.income} expense={summary.expense} net={summary.net} incomeDetails={<IncomeLines entries={monthEntries}/>}/>
+        <CashComparison title="収支実績" cashOut={summary.cashOut} income={summary.income} expense={summary.expense} net={summary.net} incomeDetails={<IncomeLines entries={monthEntries}/>}/>
       </section>
       <details open className="k-group"><summary>内訳・締め残高</summary>
       <MonthlySummaryTable summary={summary} hasBreakdown={hasBreakdown} breakdown={breakdown} claims={claimStates} />
@@ -197,12 +197,13 @@ function BalanceSteps({points}) {
   const x = i => 3 + 294*(dates[i]-dates[0])/span;
   const y = amount => 44 - 37*(amount-low)/(high-low || 1);
   const line = points.slice(1).map((point,i)=>`H ${x(i+1)} V ${y(point.amount)}`).join(" ");
+  const floor=amounts.indexOf(Math.min(...amounts));
   return <div className="balance-plot"><svg className="balance-steps" viewBox="0 0 300 50" preserveAspectRatio="none" role="img" aria-label={shortDate(first.date)+"の"+yen(first.amount)+"から"+shortDate(last.date)+"の"+yen(last.amount)+"までの残高推移"}>
     <path className="step-zero" d={`M3 ${y(0)} H297`}/>
     <path className="step-fill" d={`M3 ${y(first.amount)} ${line} V${y(0)} H3 Z`}/>
     <path className="step-line" d={`M3 ${y(first.amount)} ${line}`}/>
     {points.map((p,i)=><circle key={p.date+i} cx={x(i)} cy={y(p.amount)} r="2.5"/>)}
-  </svg><div className="balance-dates" aria-hidden="true"><time>{shortDate(first.date)}</time><time>{shortDate(last.date)}</time></div></div>;
+  </svg>{floor>0 && floor<points.length-1 && amounts[floor]<Math.min(first.amount,last.amount) && <div className="pulse-low">{shortDate(points[floor].date)} 最低残高 <b>{yen(amounts[floor])}</b></div>}<div className="balance-dates" aria-hidden="true"><time>{shortDate(first.date)}</time><time>{shortDate(last.date)}</time></div></div>;
 }
 function SubscriptionServices({ rows }) {
   const byService = new Map();
@@ -314,6 +315,7 @@ export function SpendingPurpose({ compact, purchases, ym, cutoff, initialView })
     </> : <p>この月度のカード利用明細はありません。</p>}
   </section>;
 }
+const mixColor=i=>"var(--pulse-"+["alt","in","net","due","out"][i%5]+")";
 function InvestmentDetails({ entries, snapshot, ym, cutoff }) {
   const bank = entries.filter(e => e.cat === "account" && acctRole(e.item) === "transfer");
   const cards = Object.values(snapshot?.investmentCardRows || {}).filter(r => cycleYm(r.date, cutoff) === ym);
@@ -336,8 +338,9 @@ function InvestmentDetails({ entries, snapshot, ym, cutoff }) {
   const total = ranked.reduce((sum,g)=>sum+g.invested,0);
   const returned = ranked.reduce((sum,g)=>sum+g.returned,0);
   return <section className="statement portfolio"><header className="amount-hero"><h3>投資への純振替</h3><strong className="statement-total">{yen(total-returned)}</strong></header>
+    {total>0 && ranked.filter(g=>g.invested).length>1 && <div className="pulse-mix" aria-label="投資先の配分">{ranked.map((g,i)=>g.invested>0&&<i key={g.name} style={{flex:g.invested,background:mixColor(i)}}/>)}</div>}
     <h4 className="list-heading">振替先別</h4>
-    {ranked.map(g=><details open className="destination" key={g.name}><summary>
+    {ranked.map((g,i)=><details open style={{"--mix":mixColor(i)}} className="destination" key={g.name}><summary>
       <span>{g.name}<span className="reading-arrow" aria-hidden="true">›</span>{ranked.length>1 && <small>{total ? Math.round(100*g.invested/total) : 0}%</small>}</span><b>{yen(g.invested)}</b>
       <small className="action-caption">明細 {g.rows.length}件</small>
       {ranked.length>1 && <i className="destination-share" style={{width:(total ? 100*g.invested/total : 0)+"%"}}/>}
@@ -489,7 +492,7 @@ function MonthlyNetChart({ entries, ym }) {
             const height = p.hasData ? Math.max(2, Math.abs(valueY - zeroY)) : 0;
             return (
               <g key={p.mo}>
-                {p.hasData && <rect x={x} y={p.net >= 0 ? valueY : zeroY} width={barW} height={height} rx="2" fill={p.net >= 0 ? GREEN : RED} opacity={p.mo === ym ? 1 : 0.58} />}
+                {p.hasData && <rect x={x} y={p.net >= 0 ? valueY : zeroY} width={barW} height={height} rx="2" fill={p.net >= 0 ? "var(--pulse-net)" : "var(--pulse-out)"} opacity={p.mo === ym ? 1 : 0.58} />}
                 <text x={i * colW + colW / 2} y={H - 6} textAnchor="middle" fontSize="10" fill={p.mo === ym ? ACCENT : MUTED} fontWeight={p.mo === ym ? 700 : 400}>{parseInt(p.mo.slice(5), 10)}月</text>
               </g>
             );
