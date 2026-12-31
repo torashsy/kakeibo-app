@@ -52,12 +52,12 @@ export function walletView(purchases, imported, receipts) {
   const links=linkedWallets(purchases, receipts);
   const items=imported.slice();
   for(const link of links) {
-    const candidates=items.filter(x=>!x.link && link.provider===x.provider && x.currency==='JPY'
+    const candidates=items.filter(x=>!x.link && link.provider===x.provider && (x.cardId ? x.cardId===link.id : (x.currency==='JPY'
       && Math.abs(Date.parse(x.date)-Date.parse(link.date))<=86400000 &&
       (link.provider==='Revolut' ? /top.?up|チャージ/i.test(x.kind) && x.amount===-link.amount :
-        x.amount===link.amount && field(x.label)===field(link.label)));
-    if(candidates.length===1 && links.filter(t=>t.provider===link.provider && t.amount===link.amount &&
-      Math.abs(Date.parse(t.date)-Date.parse(candidates[0].date))<=86400000).length===1){
+        x.amount===link.amount && field(x.label)===field(link.label)))));
+    if(candidates.length===1 && (candidates[0].cardId===link.id || links.filter(t=>t.provider===link.provider && t.amount===link.amount &&
+      Math.abs(Date.parse(t.date)-Date.parse(candidates[0].date))<=86400000).length===1)){
       const i=items.indexOf(candidates[0]);items[i]={...items[i],receipt:link.receipt,link:link.account};
     } else items.push({...link,link:link.account});
   }
@@ -76,4 +76,16 @@ export function walletGroup(row){
   if(/top[ _-]?up|チャージ/i.test(row.kind)||row.label==='チャージ'&&row.link) return 'チャージ';
   if(/card[ _-]?payment|カード決済|カード支払|カード払い/i.test(row.kind)) return '利用';
   return 'その他の取引';
+}
+
+export function mergeWalletRows(saved,remote,provider){
+  const result=saved.slice(), known=new Set(saved.map(r=>r.id));
+  if(!Array.isArray(remote))return result;
+  for(const row of remote){
+    if(row?.provider!==provider||!row.id||!Number.isFinite(row.amount)||!row.label||
+      !/^[A-Z]{3}$/.test(row.currency)||known.has(row.id))continue;
+    known.add(row.id);
+    result.push(row);
+  }
+  return result;
 }

@@ -20,7 +20,7 @@ import { PayrollReport } from "./payroll-report";
 import { bankTransactions } from "../bank-feed";
 import { styles } from '../styles.js';
 
-export function Summary({ walletReceipts, today = subscriptionToday(), onOpenRecurring, section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, annualTaxReports, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
+export function Summary({ walletSync, walletReceipts, today = subscriptionToday(), onOpenRecurring, section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, annualTaxReports, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
   const [direction, setDirection] = useState(1);
   const [fundsView,setFundsView] = useState('accounts');
   const setSection = next => {
@@ -89,7 +89,7 @@ export function Summary({ walletReceipts, today = subscriptionToday(), onOpenRec
         <button aria-pressed={fundsView==='points'} onClick={()=>setFundsView('points')}>ポイント・マイル</button>
         <button aria-pressed={fundsView==='wallets'} onClick={()=>setFundsView('wallets')}>決済</button>
       </div>
-      {fundsView==='wallets' ? <Wallets purchases={purchases} receipts={walletReceipts}/> : fundsView==='points' ? <Deadlines mode="points" points={points} onSavePoints={onSavePoints} pointCollection={pointCollection} pointExpiryChecks={pointExpiryChecks}/> : <>
+      {fundsView==='wallets' ? <Wallets sync={walletSync} purchases={purchases} receipts={walletReceipts}/> : fundsView==='points' ? <Deadlines mode="points" points={points} onSavePoints={onSavePoints} pointCollection={pointCollection} pointExpiryChecks={pointExpiryChecks}/> : <>
       {showOutlook && <BalanceTimeline cards={cards} onOpenCards={onOpenCards} shown={shown} upcoming={upcoming} slips={paySlips} forecast={forecast} ym={ym} cutoff={config.cycleCutoffDay} />}
 
       {!showOutlook && !hasBal && <p>この月の口座残高は未登録です。</p>}

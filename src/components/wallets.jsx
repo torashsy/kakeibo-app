@@ -1,8 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {parseCsvRows} from '../utils';
-import {walletView,parseWallet,receiptItems,walletGroup} from '../wallets';
+import {mergeWalletRows,walletView,parseWallet,receiptItems,walletGroup} from '../wallets';
 const money=r=>new Intl.NumberFormat('ja-JP',{style:'currency',currency:r.currency}).format(r.amount);
-export function Wallets({purchases,receipts}) {
+export function Wallets({purchases,receipts,sync}) {
   const [saved,setSaved]=useState([]),[preview,setPreview]=useState(null),[message,setMessage]=useState('');
   const [provider,select]=useState('PayPal'),[ready,setReady]=useState(false);
   useEffect(()=>{
@@ -15,7 +15,8 @@ export function Wallets({purchases,receipts}) {
     window.addEventListener('kakeibo:remote-update',refresh);
     return ()=>window.removeEventListener('kakeibo:remote-update',refresh);
   },[]);
-  const rows=walletView(purchases,saved,receipts).filter(r=>r.provider===provider);
+  const combined=mergeWalletRows(saved,sync?.[provider]?.rows,provider);
+  const rows=walletView(purchases,combined,receipts).filter(r=>r.provider===provider);
   async function open(file) {
     if(!file) return;
     setMessage('');setPreview(null);
@@ -33,7 +34,7 @@ export function Wallets({purchases,receipts}) {
         raw=parseCsvRows(text);
       }
       const parsed=parseWallet(raw||[],provider);
-      const known=new Set(saved.map(r=>r.id));
+      const known=new Set(combined.map(r=>r.id));
       const fresh=parsed.filter(r=>!known.has(r.id));
       if(!fresh.length) setMessage(parsed.length?'取り込み済みです':'完了した取引がありません');
       else setPreview(fresh);
@@ -46,6 +47,8 @@ export function Wallets({purchases,receipts}) {
   }
   return <section className="k-group wallet-list">
     <div className="funds-switch">{['PayPal','Revolut'].map(p=><button key={p} aria-pressed={p===provider} onClick={()=>{select(p);setMessage('');setPreview(null)}}>{p}</button>)}</div>
+    {(sync?.[provider]?.balances||[]).filter(b=>Number.isFinite(b?.amount)&&/^[A-Z]{3}$/.test(b.currency)&&Number.isFinite(Date.parse(b.asOf))).map(b=>
+      <div className="wallet-row" key={b.currency}><div>{b.currency} 残高<small>{new Date(b.asOf).toLocaleString('ja-JP')}</small></div><div>{money(b)}</div></div>)}
     <div className="wallet-head"><strong>{preview?'新規 '+preview.length+'件':rows.length+'件'}</strong>
       {!preview&&<label>＋ 明細を追加<input disabled={!ready} type="file" accept=".xlsx,.csv" onChange={e=>{open(e.target.files[0]);e.target.value=''}}/></label>}
     </div>
@@ -62,7 +65,7 @@ export function WalletDetails({rows,provider}){
     if(!data.length&&group!=='利用')return null;
     return <section key={group}>
       {rev&&<h3 className="wallet-caption">{group}{data.length?'  ·  '+data.length+'件':''}</h3>}
-      {!data.length&&<small>利用明細は未取得です。Revolutの取引明細（Excel / CSV）にある店名と金額を表示します。</small>}
+      {!data.length&&<small>利用明細は未取得です。</small>}
       {data.map(r=>{
         const items=receiptItems(r),multiple=items.length>1;
         const title=multiple?r.label+'  ·  '+items.length+'点':items[0]?.name||r.product||r.label;
