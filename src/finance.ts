@@ -27,6 +27,8 @@ export interface FinanceFeed {
   observations: Record<string, FinanceObservation>;
   sources?: unknown[];
   bankSnapshot?: BankSnapshot;
+  collectionStatus?: { checkedAt: string; sources: Record<string, { label:string; status:'ok'|'paused'|'failed'|'login';
+    lastSuccessAt?:string; until?:string; reason?:string; covers?:string[] }> };
   subscriptionMail?: Record<string, { key:string; observedOn:string;
     status:'canceled'|'review'; endDate?:string; plan?:string }>;
 }

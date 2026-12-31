@@ -35,8 +35,8 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
       const k = subscriptionGroup(s, today);
       if (!map.has(k)) map.set(k, []); map.get(k).push(s);
     }
-    for (const arr of map.values()) arr.sort(renewalSort);
-    const order = k => ['継続・利用期間中', '要確認', '終了見込み', '解約・終了'].indexOf(k);
+    for (const [k, arr] of map) arr.sort(k === '要確認' ? (a, b) => subMonthly(b) - subMonthly(a) || renewalSort(a, b) : renewalSort);
+    const order = k => ['要確認', '継続・利用期間中', '終了見込み', '請求が途絶えたもの', '解約・終了'].indexOf(k);
     return Array.from(map.entries()).sort((a, b) => order(a[0]) - order(b[0]));
   }, [subs, today]);
 
@@ -67,12 +67,14 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
       ) : (
         groups.map(([cat, items]) => {
           const catMonthly = items.filter((s) => subActiveForMonth(s, ym)).reduce((a, s) => a + subMonthly(s), 0);
+          const folded = cat === '請求が途絶えたもの' || cat === '解約・終了';
+          const Group = folded ? 'details' : 'div', Head = folded ? 'summary' : 'div';
           return (
-            <div key={cat} style={{ ...styles.detailCard, padding: "0 14px", marginBottom: 10 }}>
-              <div style={{ ...styles.collapseRow, borderBottom: `1px solid ${LINE}` }}>
+            <Group key={cat} style={{ ...styles.detailCard, padding: "0 14px", marginBottom: 10 }}>
+              <Head style={{ ...styles.collapseRow, borderBottom: `1px solid ${LINE}`, cursor: folded ? 'pointer' : undefined }}>
                 <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 13.5, fontWeight: 600 }}>{cat}<span style={styles.countBadge}>{items.length}</span></span>
-                <span style={{ ...styles.detailTotal, color: INK }}>{yen(catMonthly)}</span>
-              </div>
+                {!folded && <span style={{ ...styles.detailTotal, color: INK }}>{yen(catMonthly)}</span>}
+              </Head>
               <div style={{ paddingBottom: 4 }}>
                 {items.map((s) => {
                   const ended = s.subscriptionSync?.status === 'canceled' || !!s.endDate && s.endDate < today;
@@ -90,14 +92,14 @@ export function Subs({ subs, onSave, cards, ym, initialEditId, onCloseEdit }) {
                         <span>{synced?.billingGap && status === '継続未確認' ? '請求が途絶・見込み対象外' : synced?.possibleCharge && status === '継続未確認' ? 'Apple請求と一致（推定）' : status}</span>
                         {synced?.mailId && <span>解約メール確認 {synced.canceledOn}</span>}
                         {synced?.mailReview && <span>解約メール要確認</span>}
-                        {ended || status === '利用期間中' ? s.endDate && <span>{s.endDate}まで</span> : status === '終了見込み' ? <span>前回分の期限目安 {synced.periodEndEstimate}</span> : synced?.status === 'unconfirmed' && (!s.renewal || s.renewal < today) ? <span>{synced.lastChargedOn ? `最終請求 ${synced.lastChargedOn}` : '更新日未確認'}</span> : s.renewal ? <span>{synced?.renewalEstimated ? '次回目安' : '更新'} {s.renewal}</span> : <span>更新日未確認</span>}
+                        {ended || status === '利用期間中' ? s.endDate && <span>{s.endDate}まで</span> : status === '終了見込み' ? <span>前回分の期限目安 {synced.periodEndEstimate}</span> : synced?.status === 'unconfirmed' && (!s.renewal || s.renewal < today) ? <span>{synced.possibleCharge ? `推定の請求 ${synced.possibleCharge.date}` : synced.lastChargedOn ? `最終請求 ${synced.lastChargedOn}` : '更新日未確認'}</span> : s.renewal ? <span>{synced?.renewalEstimated ? '次回目安' : '更新'} {s.renewal}</span> : <span>更新日未確認</span>}
                         <span style={{ marginLeft: 'auto' }} aria-hidden="true">›</span>
                       </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
+            </Group>
           );
         })
       )}

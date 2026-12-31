@@ -9,6 +9,8 @@ import { spendingGroup, purchaseLabel, needsPurposeReview } from "../spending-gr
 import { DebitSchedule } from "./debit-schedule";
 import { Deadlines } from "./deadlines";
 import { IncomeLines } from "./income-lines";
+import { CollectionHealth } from "./collection-health";
+import { oldestBalance } from "../collection-health";
 import { PendingPurchases } from "./pending-purchases";
 import { CashComparison } from "./cash-comparison";
 import { classifyCardRows } from "../card-purposes";
@@ -20,7 +22,7 @@ import { PayrollReport } from "./payroll-report";
 import { bankTransactions } from "../bank-feed";
 import { styles } from '../styles.js';
 
-export function Summary({ walletSync, walletReceipts, today = subscriptionToday(), onOpenRecurring, section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, annualTaxReports, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
+export function Summary({ feed, walletSync, walletReceipts, today = subscriptionToday(), onOpenRecurring, section, onSection, points=[], onSavePoints, pointCollection, pointExpiryChecks, forecasts, paySlips, annualTaxReports, snapshot, scheduledDebits, summary, balancesNow, prevBalTotal, plans, subs, config, cards, debt, memos, monthEntries, entries, closedMonths, ym, onOpenPlan, onOpenCards }) {
   const [direction, setDirection] = useState(1);
   const [fundsView,setFundsView] = useState('accounts');
   const setSection = next => {
@@ -67,6 +69,7 @@ export function Summary({ walletSync, walletReceipts, today = subscriptionToday(
         </details>
       </section>
       {showOutlook && <BalanceTimeline cards={cards} onOpenCards={onOpenCards} compact shown={shown} upcoming={upcoming} slips={paySlips} forecast={forecast} ym={ym} cutoff={config.cycleCutoffDay} />}
+      {showOutlook && ym===cycleYm(today,config.cycleCutoffDay) && <CollectionHealth feed={feed} accounts={config.accounts}/>}
 
       {showOutlook && <DebitSchedule compact reviews={snapshot?.cardDebitReviews} investments={Object.values(snapshot?.investmentCardRows || {})} cards={cards} debt={debt} subs={subs} purchases={purchases} cutoff={config.cycleCutoffDay} rows={upcoming} following={following} end={cycleEndDate(ym, config.cycleCutoffDay)} />}
       <SpendingPurpose compact purchases={purchases} ym={ym} cutoff={config.cycleCutoffDay} />
@@ -153,6 +156,7 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
     points.push({date, rows, amount:points.at(-1).amount + change});
   }
   const lowest = points.reduce((min, point) => point.amount < min.amount ? point : min);
+  const oldest = oldestBalance(shown);
   if (compact) {
     const bills = upcoming.filter(row => row.kind === "card" && row.amount > 0);
     const nextDate = bills.map(b=>b.date).sort().at(-1);
@@ -166,8 +170,8 @@ function BalanceTimeline({ cards, onOpenCards, compact, shown, upcoming, slips, 
       {!afterDebit && points.length>1 && <BalanceWaterfall compact points={points}/>}
       <details className="home-accounts-disclosure">
       <summary className="all-balances">
-      <span>現在の残高 <small>{accounts.length}口座 <i aria-hidden="true">›</i></small></span><b>{yen(start)}</b></summary>
-      <div className="inline-accounts" aria-label="口座別の現在残高">{accounts.map(([name,row])=><div key={name} className="compare-row" style={comparison(row.amount,peak,row.amount<0?"out":"in")}><span>{name}</span><b>{yen(row.amount)}</b></div>)}</div>
+      <span>現在の残高 <small>{accounts.length}口座 <i aria-hidden="true">›</i></small>{oldest && <small className="balance-age">{oldest.account}は{shortDate(oldest.asOf)}時点</small>}</span><b>{yen(start)}</b></summary>
+      <div className="inline-accounts" aria-label="口座別の現在残高">{accounts.map(([name,row])=><div key={name} className="compare-row" style={comparison(row.amount,peak,row.amount<0?"out":"in")}><span>{name}{row.asOf && <small>{shortDate(row.asOf)}時点</small>}</span><b>{yen(row.amount)}</b></div>)}</div>
       </details>
       {depositsBeforeDebit.map((event,index)=><div className="before-debit" key={event.date+index}>
         <span><time className="date-slot">{shortDate(event.date)}</time>{event.label.startsWith("給与（計画")?"給与入金見込み":event.label}</span><b>＋{yen(event.change)}</b>

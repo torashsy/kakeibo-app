@@ -280,6 +280,7 @@ export function subscriptionStatus(sub, today = subscriptionToday()) {
 
 export function subscriptionGroup(sub, today = subscriptionToday()) {
   const status = subscriptionStatus(sub, today);
+  if (status === '継続未確認' && sub.subscriptionSync?.billingGap) return '請求が途絶えたもの';
   if (status === '解約手続き後の請求あり' || status === '終了後の請求あり' || status === '継続未確認' || status === '手入力') return '要確認';
   if (status === '終了見込み') return '終了見込み';
   if (status.startsWith('解約済み') || status === '終了') return '解約・終了';

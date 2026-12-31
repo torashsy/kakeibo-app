@@ -25,3 +25,24 @@ test('PayPal proof is bound to the specific charge',()=>{
   expect(walletView([row],[],receipts)[0].label).toBe('store');
   expect(walletView([{...row,amount:20}],[],receipts)[0].receipt).toBeNull();
 });
+const auto=(amount,asOf,extra={})=>{
+  const row={id:"finance:x",ym:"2026-12",cat:"account",item:"残高",account:"A",amount,asOf,autoKind:"balance",autoStatus:"confirmed",
+    autoSourceId:"s:"+asOf,autoLogicalKey:"balance:A:2026-12",autoIssuedAt:asOf+"T09:00:00+09:00"};
+  return {...row,autoBase:{ym:row.ym,cat:row.cat,item:row.item,account:"A",amount,date:"",src:"",asOf,autoKind:"balance",autoStatus:"confirmed",autoDueDate:""},...extra};
+};
+const merged=(...rows)=>JSON.parse(mergeLedger(...rows.map(r=>JSON.stringify(r))));
+test('automatic balances take the newer observation and never block other edits',()=>{
+  const base=[auto(1,"2026-12-01"),{id:"m",amount:5}], manual={id:"m",amount:6};
+  expect(merged(base,[auto(2,"2026-12-10"),manual],[auto(3,"2026-12-20"),{id:"m",amount:5},{id:"n"}])).toEqual([auto(3,"2026-12-20"),manual,{id:"n"}]);
+  expect(merged(base,[auto(3,"2026-12-20"),base[1]],[auto(2,"2026-12-10"),base[1]])[0]).toEqual(auto(3,"2026-12-20"));
+  // Both devices can create the same row independently.
+  expect(merged([],[auto(2,"2026-12-10")],[auto(3,"2026-12-20")])).toEqual([auto(3,"2026-12-20")]);
+});
+test('a manual edit or deletion wins over an untouched automatic row; two edits stay held',()=>{
+  const base=[auto(1,"2026-12-01")], edited=auto(1,"2026-12-01",{amount:99});
+  expect(merged(base,[edited],[auto(3,"2026-12-20")])).toEqual([edited]);
+  expect(merged(base,[auto(3,"2026-12-20")],[edited])).toEqual([edited]);
+  expect(merged(base,[auto(3,"2026-12-20")],[])).toEqual([]);
+  expect(()=>merged(base,[],[auto(3,"2026-12-20")])).toThrow();
+  expect(()=>merged(base,[edited],[auto(1,"2026-12-01",{amount:98})])).toThrow(/2026-12 A/);
+});
