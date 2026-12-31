@@ -161,7 +161,7 @@
 .wallet-items[open] summary .wallet-row>div:first-child:before{transform:rotate(90deg)}
 .wallet-items>.wallet-row{padding:10px 0 10px 14px;font-size:13px}
 .collection-health {border:1px solid var(--line);border-radius:14px;padding:0 16px;font-size:14px;}
-.ledger-app .collection-health>summary {display:flex;align-items:center;gap:8px;min-height:48px;cursor:pointer;list-style:none;}
+.ledger-app .collection-health>summary {padding-inline:0;display:flex;align-items:center;gap:8px;min-height:48px;cursor:pointer;list-style:none;}
 .collection-health>summary::before,.collection-health>summary::after {display:none!important;}
 .collection-health>summary::-webkit-details-marker {display:none;}
 .collection-health>summary span {color:var(--expense);font-weight:600;}
